@@ -178,6 +178,7 @@ class Settings(BaseConfigSettings):
     debug: bool = True
     environment: Literal["development", "staging", "production"] = "development"
     service_name: str = "rag-api"
+    api_key: str = ""  # When set, clients must send it in the X-API-Key header
 
     postgres_database_url: str = "postgresql://rag_user:rag_password@localhost:5432/rag_db"
     postgres_echo_sql: bool = False

@@ -4,6 +4,7 @@ from typing import Iterator
 
 import gradio as gr
 import httpx
+from src.config import get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +30,11 @@ async def stream_response(
 
     try:
         url = f"{API_BASE_URL}/stream"
+        headers = {"Accept": "text/plain"}
+        if api_key := get_settings().api_key:
+            headers["X-API-Key"] = api_key
         async with httpx.AsyncClient(timeout=60.0) as client:
-            async with client.stream("POST", url, json=payload, headers={"Accept": "text/plain"}) as response:
+            async with client.stream("POST", url, json=payload, headers=headers) as response:
                 if response.status_code != 200:
                     yield f"Error: API returned status {response.status_code}"
                     return
