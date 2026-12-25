@@ -183,6 +183,7 @@ class OpenSearchClient:
         latest: bool = False,
         use_hybrid: bool = True,
         min_score: float = 0.0,
+        raise_on_error: bool = False,
     ) -> Dict[str, Any]:
         """Unified search method supporting BM25, vector, and hybrid modes.
 
@@ -194,6 +195,7 @@ class OpenSearchClient:
         :param latest: Sort by date instead of relevance
         :param use_hybrid: If True and embedding provided, use hybrid search
         :param min_score: Minimum score threshold
+        :param raise_on_error: Raise search errors instead of returning no hits
         :returns: Search results
         """
         try:
@@ -208,6 +210,8 @@ class OpenSearchClient:
 
         except Exception as e:
             logger.error(f"Unified search error: {e}")
+            if raise_on_error:
+                raise
             return {"total": 0, "hits": []}
 
     def _search_bm25_only(
