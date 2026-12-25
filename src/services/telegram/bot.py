@@ -1,31 +1,30 @@
 import logging
 from typing import Optional
 
-from src.schemas.api.ask import AskRequest, AskResponse
-from src.schemas.api.search import HybridSearchRequest
+from src.services.agents.agentic_rag import AgenticRAGService
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
 logger = logging.getLogger(__name__)
 
+MAX_MESSAGE_LENGTH = 4096  # Telegram's limit
+
 
 class TelegramBot:
-    """Simple Telegram bot for Q&A."""
+    """Telegram bot that answers questions with the RAG agent."""
 
     def __init__(
         self,
         bot_token: str,
         opensearch_client,
         embeddings_client,
-        ollama_client,
-        cache_client=None,
+        agent: AgenticRAGService,
     ):
         """Initialize bot with required services."""
         self.bot_token = bot_token
         self.opensearch = opensearch_client
         self.embeddings = embeddings_client
-        self.ollama = ollama_client
-        self.cache = cache_client
+        self.agent = agent
         self.application: Optional[Application] = None
 
     async def start(self) -> None:
@@ -123,104 +122,25 @@ class TelegramBot:
 
         except Exception as e:
             logger.error(f"Search failed: {e}", exc_info=True)
-            await update.message.reply_text(f"Search failed: {str(e)}")
+            await update.message.reply_text("Sorry, the search failed. Please try again later.")
 
     async def _handle_question(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Handle user questions."""
-        query = update.message.text
+        """Answer a question with the agent."""
         await update.message.chat.send_action("typing")
 
         try:
-            # Build request
-            ask_request = AskRequest(query=query, top_k=3, use_hybrid=True)
-
-            # Check cache
-            if self.cache:
-                try:
-                    cached_response = await self.cache.find_cached_response(ask_request)
-                    if cached_response:
-                        await self._send_answer(update, cached_response)
-                        return
-                except Exception as e:
-                    logger.warning(f"Cache lookup failed: {e}")
-
-            # RAG pipeline
-            from src.services.ollama.prompts import RAGPromptBuilder
-
-            # Get embeddings if hybrid
-            query_embedding = None
-            if ask_request.use_hybrid:
-                try:
-                    query_embedding = await self.embeddings.embed_query(query)
-                    logger.info("Generated query embedding")
-                except Exception as e:
-                    logger.warning(f"Failed to generate embeddings: {e}")
-
-            # Search OpenSearch
-            search_results = self.opensearch.search_unified(
-                query=query,
-                query_embedding=query_embedding,
-                size=ask_request.top_k,
-                use_hybrid=ask_request.use_hybrid and query_embedding is not None,
-            )
-
-            # Extract chunks and sources
-            chunks = []
-            sources_set = set()
-            for hit in search_results.get("hits", []):
-                arxiv_id = hit.get("arxiv_id", "")
-                chunks.append(
-                    {
-                        "arxiv_id": arxiv_id,
-                        "chunk_text": hit.get("chunk_text", hit.get("abstract", "")),
-                    }
-                )
-                if arxiv_id:
-                    arxiv_id_clean = arxiv_id.split("v")[0] if "v" in arxiv_id else arxiv_id
-                    sources_set.add(f"https://arxiv.org/pdf/{arxiv_id_clean}.pdf")
-
-            sources = list(sources_set)
-
-            if not chunks:
-                await update.message.reply_text("No relevant papers found. Try rephrasing your question.")
-                return
-
-            # Generate answer
-            prompt = RAGPromptBuilder().create_rag_prompt(query=query, chunks=chunks)
-            ollama_response = await self.ollama.generate(model="llama3.2:1b", prompt=prompt, stream=False)
-            answer = ollama_response.get("response", "") if ollama_response else ""
-
-            # Build response
-            response = AskResponse(query=query, answer=answer, sources=sources, chunks_used=len(chunks), search_mode="hybrid")
-
-            # Cache it
-            if self.cache:
-                try:
-                    await self.cache.store_response(ask_request, response)
-                except Exception:
-                    pass
-
-            # Send to user
-            await self._send_answer(update, response)
-
+            result = await self.agent.ask(query=update.message.text, user_id=f"telegram_{update.effective_user.id}")
+            await self._send_answer(update, result["answer"], result["sources"])
         except Exception as e:
             logger.error(f"Question handling failed: {e}", exc_info=True)
-            await update.message.reply_text(f"Error: {str(e)}")
+            await update.message.reply_text("Sorry, something went wrong. Please try again later.")
 
-    async def _send_answer(self, update: Update, response: AskResponse) -> None:
-        """Send formatted answer to user."""
-        # Answer
-        message = f"*Answer:*\n{response.answer}\n"
+    async def _send_answer(self, update: Update, answer: str, sources: list[str]) -> None:
+        """Send the answer, followed by links to its sources."""
+        footer = ""
+        if sources:
+            links = [url.replace("/pdf/", "/abs/").removesuffix(".pdf") for url in sources[:5]]
+            footer = "\n\nSources:\n" + "\n".join(f"{i}. {link}" for i, link in enumerate(links, 1))
 
-        # Sources
-        if response.sources:
-            message += "\n*Sources:*\n"
-            for idx, source_url in enumerate(response.sources[:5], 1):
-                arxiv_id = source_url.split("/")[-1].replace(".pdf", "")
-                message += f"{idx}. https://arxiv.org/abs/{arxiv_id}\n"
-
-        # Send (try markdown, fallback to plain)
-        try:
-            await update.message.reply_text(message, parse_mode="Markdown", disable_web_page_preview=True)
-        except Exception:
-            await update.message.reply_text(message, disable_web_page_preview=True)
+        # Shorten the answer rather than the sources when the message is too long
+        await update.message.reply_text(answer[: MAX_MESSAGE_LENGTH - len(footer)] + footer, disable_web_page_preview=True)

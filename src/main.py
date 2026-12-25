@@ -9,6 +9,7 @@ from src.config import get_settings
 from src.db.factory import make_database
 from src.routers import agentic_ask, hybrid_search, papers, ping
 from src.routers.ask import ask_router, stream_router
+from src.services.agents.factory import make_agentic_rag_service
 from src.services.arxiv.factory import make_arxiv_client
 from src.services.cache.factory import make_cache_client
 from src.services.embeddings.factory import make_embeddings_service
@@ -83,9 +84,14 @@ async def lifespan(app: FastAPI):
     telegram_service = make_telegram_service(
         opensearch_client=app.state.opensearch_client,
         embeddings_client=app.state.embeddings_service,
-        ollama_client=app.state.ollama_client,
-        cache_client=app.state.cache_client,
-        langfuse_tracer=app.state.langfuse_tracer,
+        agent=make_agentic_rag_service(
+            opensearch_client=app.state.opensearch_client,
+            ollama_client=app.state.ollama_client,
+            embeddings_client=app.state.embeddings_service,
+            langfuse_tracer=app.state.langfuse_tracer,
+            model=settings.ollama_model,
+            reranker=app.state.reranker,
+        ),
     )
 
     if telegram_service:

@@ -2,6 +2,7 @@ import logging
 from typing import Optional
 
 from src.config import get_settings
+from src.services.agents.agentic_rag import AgenticRAGService
 from src.services.telegram.bot import TelegramBot
 
 logger = logging.getLogger(__name__)
@@ -10,9 +11,7 @@ logger = logging.getLogger(__name__)
 def make_telegram_service(
     opensearch_client,
     embeddings_client,
-    ollama_client,
-    cache_client=None,
-    langfuse_tracer=None,
+    agent: AgenticRAGService,
 ) -> Optional[TelegramBot]:
     """
     Create Telegram bot if enabled.
@@ -20,9 +19,7 @@ def make_telegram_service(
     Args:
         opensearch_client: OpenSearch client
         embeddings_client: Embeddings service client
-        ollama_client: Ollama LLM client
-        cache_client: Optional cache client
-        langfuse_tracer: Optional Langfuse tracer (not used)
+        agent: RAG agent that answers the questions
 
     Returns:
         TelegramBot instance or None if disabled
@@ -41,8 +38,7 @@ def make_telegram_service(
         bot_token=settings.telegram.bot_token,
         opensearch_client=opensearch_client,
         embeddings_client=embeddings_client,
-        ollama_client=ollama_client,
-        cache_client=cache_client,
+        agent=agent,
     )
 
     logger.info("Telegram bot created successfully")
