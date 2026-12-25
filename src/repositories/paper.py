@@ -23,6 +23,14 @@ class PaperRepository:
         stmt = select(Paper).where(Paper.arxiv_id == arxiv_id)
         return self.session.scalar(stmt)
 
+    def find_by_arxiv_id(self, arxiv_id: str) -> Optional[Paper]:
+        """Find a paper by ID. An ID without a version matches the newest stored version."""
+        paper = self.get_by_arxiv_id(arxiv_id)
+        if paper:
+            return paper
+        stmt = select(Paper).where(Paper.arxiv_id.startswith(f"{arxiv_id}v", autoescape=True)).order_by(Paper.updated_at.desc())
+        return self.session.scalars(stmt).first()
+
     def get_by_id(self, paper_id: UUID) -> Optional[Paper]:
         stmt = select(Paper).where(Paper.id == paper_id)
         return self.session.scalar(stmt)
