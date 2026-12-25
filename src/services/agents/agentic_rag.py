@@ -23,6 +23,7 @@ from .nodes import (
     ainvoke_rewrite_query_step,
     continue_after_guardrail,
 )
+from .nodes.utils import get_latest_documents
 from .state import AgentState
 from .tools import create_retriever_tool
 
@@ -164,22 +165,31 @@ class AgenticRAGService:
         query: str,
         user_id: str = "api_user",
         model: Optional[str] = None,
+        top_k: Optional[int] = None,
+        use_hybrid: Optional[bool] = None,
+        categories: Optional[List[str]] = None,
     ) -> dict:
         """Ask a question using agentic RAG.
 
         :param query: User question
         :param user_id: User identifier for tracing
         :param model: Optional model override
+        :param top_k: Optional override for the number of chunks to retrieve
+        :param use_hybrid: Optional override for hybrid (True) or BM25-only (False) search
+        :param categories: Optional arXiv categories to restrict the search to
         :returns: Dictionary with answer, sources, reasoning steps, and metadata
         :raises ValueError: If query is empty
         """
         model_to_use = model or self.graph_config.model
+        top_k_to_use = self.graph_config.top_k if top_k is None else top_k
+        use_hybrid_to_use = self.graph_config.use_hybrid if use_hybrid is None else use_hybrid
 
         logger.info("=" * 80)
         logger.info("Starting Agentic RAG Request")
         logger.info(f"Query: {query}")
         logger.info(f"User ID: {user_id}")
         logger.info(f"Model: {model_to_use}")
+        logger.info(f"Top-k: {top_k_to_use}, hybrid search: {use_hybrid_to_use}")
         logger.info("=" * 80)
 
         # Validate input
@@ -194,8 +204,9 @@ class AgenticRAGService:
             metadata = {
                 "env": self.graph_config.settings.environment,
                 "service": "agentic_rag",
-                "top_k": self.graph_config.top_k,
-                "use_hybrid": self.graph_config.use_hybrid,
+                "top_k": top_k_to_use,
+                "use_hybrid": use_hybrid_to_use,
+                "categories": categories,
                 "model": model_to_use,
             }
             # V3 SDK: Use start_as_current_span - will be used with 'with' statement
@@ -215,9 +226,9 @@ class AgenticRAGService:
                         session_id=f"session_{user_id}",
                     )
                     logger.debug(f"Trace created: {trace_obj}")
-                    return await self._run_workflow(query, model_to_use, user_id, trace_obj)
+                    return await self._run_workflow(query, model_to_use, top_k_to_use, use_hybrid_to_use, categories, user_id, trace_obj)
             else:
-                return await self._run_workflow(query, model_to_use, user_id, None)
+                return await self._run_workflow(query, model_to_use, top_k_to_use, use_hybrid_to_use, categories, user_id, None)
 
         try:
             return await _execute_with_trace()
@@ -226,7 +237,16 @@ class AgenticRAGService:
             logger.exception("Full traceback:")
             raise
 
-    async def _run_workflow(self, query: str, model_to_use: str, user_id: str, trace) -> dict:
+    async def _run_workflow(
+        self,
+        query: str,
+        model_to_use: str,
+        top_k: int,
+        use_hybrid: bool,
+        categories: Optional[List[str]],
+        user_id: str,
+        trace,
+    ) -> dict:
         """Execute the workflow with the given trace context."""
         try:
             start_time = time.time()
@@ -258,13 +278,17 @@ class AgenticRAGService:
                 langfuse_enabled=self.langfuse_tracer is not None and self.langfuse_tracer.client is not None,
                 model_name=model_to_use,
                 temperature=self.graph_config.temperature,
-                top_k=self.graph_config.top_k,
+                top_k=top_k,
                 max_retrieval_attempts=self.graph_config.max_retrieval_attempts,
                 guardrail_threshold=self.graph_config.guardrail_threshold,
             )
 
             # Create config with CallbackHandler if Langfuse is enabled (v3 SDK)
-            config = {"thread_id": f"user_{user_id}_session_{int(time.time())}"}
+            config = {
+                "thread_id": f"user_{user_id}_session_{int(time.time())}",
+                # Read by the retriever tool
+                "configurable": {"top_k": top_k, "use_hybrid": use_hybrid, "categories": categories},
+            }
 
             # Add CallbackHandler for automatic LLM tracing
             # IMPORTANT: CallbackHandler automatically inherits the current span context
@@ -291,6 +315,9 @@ class AgenticRAGService:
             # Extract results
             answer = self._extract_answer(result)
             sources = self._extract_sources(result)
+            # Rejected and out-of-scope questions are answered without any chunks
+            answered = result.get("routing_decision") == "generate_answer"
+            chunks_used = len(get_latest_documents(result["messages"])) if answered else 0
             retrieval_attempts = result.get("retrieval_attempts", 0)
             reasoning_steps = self._extract_reasoning_steps(result)
 
@@ -320,6 +347,7 @@ class AgenticRAGService:
                 "query": query,
                 "answer": answer,
                 "sources": sources,
+                "chunks_used": chunks_used,
                 "reasoning_steps": reasoning_steps,
                 "retrieval_attempts": retrieval_attempts,
                 "rewritten_query": result.get("rewritten_query"),
@@ -348,18 +376,9 @@ class AgenticRAGService:
         final_message = messages[-1]
         return final_message.content if hasattr(final_message, "content") else str(final_message)
 
-    def _extract_sources(self, result: dict) -> List[dict]:
-        """Extract sources from graph result."""
-        sources = []
-        relevant_sources = result.get("relevant_sources", [])
-
-        for source in relevant_sources:
-            if hasattr(source, "to_dict"):
-                sources.append(source.to_dict())
-            elif isinstance(source, dict):
-                sources.append(source)
-
-        return sources
+    def _extract_sources(self, result: dict) -> List[str]:
+        """Extract source PDF URLs from graph result."""
+        return [source.url for source in result.get("relevant_sources", [])]
 
     def _extract_reasoning_steps(self, result: dict) -> List[str]:
         """Extract reasoning steps from graph result."""

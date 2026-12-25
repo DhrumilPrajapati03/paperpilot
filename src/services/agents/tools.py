@@ -1,6 +1,7 @@
 import logging
 
 from langchain_core.documents import Document
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
 from src.services.embeddings.jina_client import JinaEmbeddingsClient
@@ -17,6 +18,9 @@ def create_retriever_tool(
 ):
     """Create a retriever tool that wraps OpenSearch service.
 
+    top_k and use_hybrid are defaults: a single run can override them, and filter
+    by arXiv categories, through the "configurable" section of its RunnableConfig.
+
     :param opensearch_client: Existing OpenSearch service
     :param embeddings_client: Existing Jina embeddings service
     :param top_k: Number of chunks to retrieve
@@ -24,8 +28,9 @@ def create_retriever_tool(
     :returns: LangChain tool for retrieving papers
     """
 
-    @tool
-    async def retrieve_papers(query: str) -> list[Document]:
+    # The artifact keeps the Documents on the ToolMessage, whose content is flattened to text
+    @tool(response_format="content_and_artifact")
+    async def retrieve_papers(query: str, config: RunnableConfig) -> tuple[list[Document], list[Document]]:
         """Search and return relevant arXiv research papers.
 
         Use this tool when the user asks about:
@@ -37,23 +42,31 @@ def create_retriever_tool(
         - Specific algorithms or models
 
         :param query: The search query describing what papers to find
-        :returns: List of relevant paper excerpts with metadata
+        :returns: Relevant paper excerpts with metadata, as both content and artifact
         """
-        logger.info(f"Retrieving papers for query: {query[:100]}...")
-        logger.debug(f"Search mode: {'hybrid' if use_hybrid else 'bm25'}, top_k: {top_k}")
+        overrides = config.get("configurable", {})
+        run_top_k = overrides.get("top_k", top_k)
+        run_use_hybrid = overrides.get("use_hybrid", use_hybrid)
+        search_mode = "hybrid" if run_use_hybrid else "bm25"
 
-        # Generate query embedding
-        logger.debug("Generating query embedding")
-        query_embedding = await embeddings_client.embed_query(query)
-        logger.debug(f"Generated embedding with {len(query_embedding)} dimensions")
+        logger.info(f"Retrieving papers for query: {query[:100]}...")
+        logger.debug(f"Search mode: {search_mode}, top_k: {run_top_k}")
+
+        # BM25 search doesn't need an embedding
+        query_embedding = None
+        if run_use_hybrid:
+            logger.debug("Generating query embedding")
+            query_embedding = await embeddings_client.embed_query(query)
+            logger.debug(f"Generated embedding with {len(query_embedding)} dimensions")
 
         # Search using OpenSearch
         logger.debug("Searching OpenSearch")
         search_results = opensearch_client.search_unified(
             query=query,
             query_embedding=query_embedding,
-            size=top_k,
-            use_hybrid=use_hybrid,
+            size=run_top_k,
+            use_hybrid=run_use_hybrid,
+            categories=overrides.get("categories"),
         )
 
         # Convert SearchHit to LangChain Document
@@ -71,8 +84,8 @@ def create_retriever_tool(
                     "score": hit.get("score", 0.0),
                     "source": f"https://arxiv.org/pdf/{hit['arxiv_id']}.pdf",
                     "section": hit.get("section_name", ""),
-                    "search_mode": "hybrid" if use_hybrid else "bm25",
-                    "top_k": top_k,
+                    "search_mode": search_mode,
+                    "top_k": run_top_k,
                 },
             )
             documents.append(doc)
@@ -80,6 +93,6 @@ def create_retriever_tool(
         logger.debug(f"Converted {len(documents)} hits to LangChain Documents")
         logger.info(f"✓ Retrieved {len(documents)} papers successfully")
 
-        return documents
+        return documents, documents
 
     return retrieve_papers

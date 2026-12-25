@@ -8,7 +8,7 @@ from ..context import Context
 from ..models import GradeDocuments, GradingResult
 from ..prompts import GRADE_DOCUMENTS_PROMPT
 from ..state import AgentState
-from .utils import get_latest_context, get_latest_query
+from .utils import extract_sources_from_tool_messages, get_latest_context, get_latest_query
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ async def ainvoke_grade_documents_step(
 
     :param state: Current agent state
     :param runtime: Runtime context
-    :returns: Dictionary with routing_decision and grading_results
+    :returns: Dictionary with routing_decision, grading_results and relevant_sources
     """
     logger.info("NODE: grade_documents")
     start_time = time.time()
@@ -138,7 +138,7 @@ async def ainvoke_grade_documents_step(
             output={
                 "routing_decision": route,
                 "is_relevant": is_relevant,
-                "score": score,
+                "score": grading_result.score,
                 "reasoning": grading_result.reasoning,
             },
             metadata={
@@ -150,4 +150,5 @@ async def ainvoke_grade_documents_step(
     return {
         "routing_decision": route,
         "grading_results": [grading_result],
+        "relevant_sources": extract_sources_from_tool_messages(state["messages"]) if is_relevant else [],
     }

@@ -2,6 +2,7 @@
 
 import pytest
 from unittest.mock import AsyncMock, Mock
+from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.runtime import Runtime
 
@@ -13,7 +14,8 @@ from src.services.agents.nodes import (
     ainvoke_out_of_scope_step,
     continue_after_guardrail,
 )
-from src.services.agents.nodes.utils import get_latest_query, get_latest_context
+from src.services.agents.nodes.rewrite_query_node import QueryRewriteOutput
+from src.services.agents.nodes.utils import extract_sources_from_tool_messages, get_latest_query, get_latest_context
 from src.services.agents.models import GuardrailScoring, GradeDocuments
 from src.services.agents.state import AgentState
 
@@ -98,11 +100,11 @@ class TestGradeDocumentsNode:
     async def test_grade_documents_relevant(self, test_context, sample_human_message, sample_tool_message):
         """Test grading node with relevant documents."""
         mock_llm = Mock()
-        mock_llm.ainvoke = AsyncMock(return_value=GradeDocuments(
+        mock_llm.with_structured_output.return_value.ainvoke = AsyncMock(return_value=GradeDocuments(
             binary_score="yes",
             reasoning="Document discusses transformers which is relevant"
         ))
-        test_context.ollama_client.create_llm = Mock(return_value=mock_llm)
+        test_context.ollama_client.get_langchain_model = Mock(return_value=mock_llm)
 
         state: AgentState = {
             "messages": [sample_human_message, sample_tool_message],
@@ -113,17 +115,18 @@ class TestGradeDocumentsNode:
 
         result = await ainvoke_grade_documents_step(state, runtime)
 
-        assert "grading_results" in result
+        assert result["routing_decision"] == "generate_answer"
+        assert result["grading_results"][0].is_relevant is True
 
     @pytest.mark.asyncio
     async def test_grade_documents_not_relevant(self, test_context, sample_human_message, sample_tool_message):
         """Test grading node with irrelevant documents."""
         mock_llm = Mock()
-        mock_llm.ainvoke = AsyncMock(return_value=GradeDocuments(
+        mock_llm.with_structured_output.return_value.ainvoke = AsyncMock(return_value=GradeDocuments(
             binary_score="no",
             reasoning="Document is not relevant to the query"
         ))
-        test_context.ollama_client.create_llm = Mock(return_value=mock_llm)
+        test_context.ollama_client.get_langchain_model = Mock(return_value=mock_llm)
 
         state: AgentState = {
             "messages": [sample_human_message, sample_tool_message],
@@ -134,7 +137,28 @@ class TestGradeDocumentsNode:
 
         result = await ainvoke_grade_documents_step(state, runtime)
 
-        assert "grading_results" in result
+        assert result["routing_decision"] == "rewrite_query"
+        assert result["grading_results"][0].is_relevant is False
+
+    @pytest.mark.asyncio
+    async def test_grade_documents_llm_failure_with_tracing(self, test_context, sample_human_message, sample_tool_message):
+        """Test that the fallback grade is used, and traced, when the LLM fails."""
+        test_context.ollama_client.get_langchain_model = Mock(side_effect=ConnectionError("Ollama is down"))
+        test_context.langfuse_enabled = True
+        test_context.trace = Mock()
+        test_context.langfuse_tracer = Mock()
+
+        state: AgentState = {
+            "messages": [sample_human_message, sample_tool_message],
+            "retrieval_attempts": 1,
+        }
+        runtime = Mock(spec=Runtime)
+        runtime.context = test_context
+
+        result = await ainvoke_grade_documents_step(state, runtime)
+
+        assert result["routing_decision"] == "generate_answer"
+        assert test_context.langfuse_tracer.end_span.call_args.kwargs["output"]["score"] == 1.0
 
 
 class TestRewriteQueryNode:
@@ -144,10 +168,11 @@ class TestRewriteQueryNode:
     async def test_rewrite_query_success(self, test_context, sample_human_message):
         """Test query rewriting with LLM."""
         mock_llm = Mock()
-        mock_llm.ainvoke = AsyncMock(return_value=Mock(
-            content="What are the key concepts in transformer neural network architectures?"
+        mock_llm.with_structured_output.return_value.ainvoke = AsyncMock(return_value=QueryRewriteOutput(
+            rewritten_query="What are the key concepts in transformer neural network architectures?",
+            reasoning="More specific",
         ))
-        test_context.ollama_client.create_llm = Mock(return_value=mock_llm)
+        test_context.ollama_client.get_langchain_model = Mock(return_value=mock_llm)
 
         state: AgentState = {
             "messages": [sample_human_message],
@@ -160,8 +185,8 @@ class TestRewriteQueryNode:
 
         assert "messages" in result
         assert isinstance(result["messages"][0], HumanMessage)
-        assert len(result["messages"][0].content) > 0
-        assert "rewritten_query" in result
+        assert result["rewritten_query"] == "What are the key concepts in transformer neural network architectures?"
+        assert result["messages"][0].content == result["rewritten_query"]
 
 
 class TestGenerateAnswerNode:
@@ -174,7 +199,7 @@ class TestGenerateAnswerNode:
         mock_llm.ainvoke = AsyncMock(return_value=Mock(
             content="Based on the papers, transformers are neural network architectures."
         ))
-        test_context.ollama_client.create_llm = Mock(return_value=mock_llm)
+        test_context.ollama_client.get_langchain_model = Mock(return_value=mock_llm)
 
         state: AgentState = {
             "messages": [sample_human_message, sample_tool_message],
@@ -187,7 +212,7 @@ class TestGenerateAnswerNode:
 
         assert "messages" in result
         assert isinstance(result["messages"][0], AIMessage)
-        assert len(result["messages"][0].content) > 0
+        assert result["messages"][0].content == "Based on the papers, transformers are neural network architectures."
 
 
 class TestOutOfScopeNode:
@@ -196,12 +221,6 @@ class TestOutOfScopeNode:
     @pytest.mark.asyncio
     async def test_out_of_scope_response(self, test_context, sample_human_message):
         """Test out-of-scope helpful rejection."""
-        mock_llm = Mock()
-        mock_llm.ainvoke = AsyncMock(return_value=Mock(
-            content="I'm designed to help with AI research papers."
-        ))
-        test_context.ollama_client.create_llm = Mock(return_value=mock_llm)
-
         state: AgentState = {
             "messages": [sample_human_message],
             "retrieval_attempts": 0,
@@ -250,3 +269,26 @@ class TestNodeUtils:
         context = get_latest_context(messages)
 
         assert context == ""
+
+    def test_extract_sources_uses_latest_retrieval_without_duplicates(self):
+        """Test that sources come from the last retrieval, once per paper, without versions."""
+        def retrieval(call_id, *arxiv_ids):
+            docs = [
+                Document(page_content="text", metadata={"arxiv_id": i, "title": f"Paper {i}", "authors": "A One, B Two"})
+                for i in arxiv_ids
+            ]
+            return ToolMessage(content="text", name="retrieve_papers", tool_call_id=call_id, artifact=docs)
+
+        messages = [retrieval("1", "9999.00001"), retrieval("2", "1706.03762v5", "1810.04805", "1706.03762v5")]
+
+        sources = extract_sources_from_tool_messages(messages)
+
+        assert [source.url for source in sources] == [
+            "https://arxiv.org/pdf/1706.03762.pdf",
+            "https://arxiv.org/pdf/1810.04805.pdf",
+        ]
+        assert sources[0].authors == ["A One", "B Two"]
+
+    def test_extract_sources_without_retrieval(self, sample_human_message):
+        """Test that there are no sources when nothing was retrieved."""
+        assert extract_sources_from_tool_messages([sample_human_message]) == []

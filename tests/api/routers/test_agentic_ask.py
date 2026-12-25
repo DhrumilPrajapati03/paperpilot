@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from unittest.mock import AsyncMock, Mock
 
+from src.config import Settings
 from src.main import app
 from src.services.agents.agentic_rag import AgenticRAGService
 from src import dependencies
@@ -203,6 +204,26 @@ class TestAgenticAskEndpoint:
         call_kwargs = mock_agentic_rag_service.ask.call_args.kwargs
         assert call_kwargs["model"] == "llama3.2:3b"
 
+    def test_ask_agentic_passes_search_settings(self, client, mock_agentic_rag_service):
+        """Test that top_k, use_hybrid and categories from the request reach the service."""
+        response = client.post(
+            "/api/v1/ask-agentic",
+            json={"query": "What is AI?", "top_k": 7, "use_hybrid": False, "categories": ["cs.AI"]}
+        )
+
+        assert response.status_code == 200
+        call_kwargs = mock_agentic_rag_service.ask.call_args.kwargs
+        assert call_kwargs["top_k"] == 7
+        assert call_kwargs["use_hybrid"] is False
+        assert call_kwargs["categories"] == ["cs.AI"]
+
+    def test_ask_agentic_omitted_model_uses_configured_model(self, client, mock_agentic_rag_service):
+        """Test that the request schema's default model doesn't override the configured one."""
+        response = client.post("/api/v1/ask-agentic", json={"query": "What is AI?"})
+
+        assert response.status_code == 200
+        assert mock_agentic_rag_service.ask.call_args.kwargs["model"] is None
+
     def test_ask_agentic_search_mode_hybrid(self, client, mock_agentic_rag_service):
         """Test that search_mode is set correctly for hybrid search."""
         response = client.post(
@@ -230,3 +251,35 @@ class TestAgenticAskEndpoint:
         assert response.status_code == 200
         data = response.json()
         assert data["search_mode"] == "bm25"
+
+
+class TestAgenticAskWiring:
+    """Tests that /ask-agentic can build its real service, with only the external clients mocked."""
+
+    @pytest.fixture
+    def wired_client(self):
+        """Test client that runs the real get_agentic_rag_service dependency."""
+        app.dependency_overrides[dependencies.get_opensearch_client] = lambda: Mock()
+        app.dependency_overrides[dependencies.get_ollama_client] = lambda: Mock()
+        app.dependency_overrides[dependencies.get_embeddings_service] = lambda: Mock()
+        app.dependency_overrides[dependencies.get_langfuse_tracer] = lambda: None
+        app.dependency_overrides[dependencies.get_settings] = lambda: Settings(ollama_model="configured-model:1b")
+
+        yield TestClient(app)
+
+        app.dependency_overrides.clear()
+
+    def test_service_is_built_with_configured_model(self, wired_client, monkeypatch):
+        """The endpoint builds AgenticRAGService and uses the model from settings."""
+        models_used = []
+
+        async def fake_ask(self, query, *args, **kwargs):
+            models_used.append(self.graph_config.model)
+            return {"query": query, "answer": "An answer.", "sources": []}
+
+        monkeypatch.setattr(AgenticRAGService, "ask", fake_ask)
+
+        response = wired_client.post("/api/v1/ask-agentic", json={"query": "What is AI?"})
+
+        assert response.status_code == 200
+        assert models_used == ["configured-model:1b"]

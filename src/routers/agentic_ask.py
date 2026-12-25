@@ -39,16 +39,22 @@ async def ask_agentic(
     try:
         result = await agentic_rag.ask(
             query=request.query,
+            # Only override the configured model when the caller chose one
+            model=request.model if "model" in request.model_fields_set else None,
+            top_k=request.top_k,
+            use_hybrid=request.use_hybrid,
+            categories=request.categories,
         )
 
         return AgenticAskResponse(
             query=result["query"],
             answer=result["answer"],
             sources=result.get("sources", []),
-            chunks_used=request.top_k,
+            chunks_used=result.get("chunks_used", 0),
             search_mode="hybrid" if request.use_hybrid else "bm25",
             reasoning_steps=result.get("reasoning_steps", []),
             retrieval_attempts=result.get("retrieval_attempts", 0),
+            rewritten_query=result.get("rewritten_query"),
             trace_id=result.get("trace_id"),
         )
 

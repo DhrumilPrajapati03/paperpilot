@@ -50,6 +50,7 @@ class AgenticAskResponse(AskResponse):
 
     reasoning_steps: List[str] = Field(..., description="Agent's decision-making steps")
     retrieval_attempts: int = Field(..., description="Number of document retrieval attempts")
+    rewritten_query: Optional[str] = Field(None, description="Query rewritten by the agent, if a rewrite was needed")
     trace_id: Optional[str] = Field(None, description="Langfuse trace ID for feedback and debugging")
 
     class Config:
@@ -66,6 +67,7 @@ class AgenticAskResponse(AskResponse):
                     "Generated answer from relevant documents",
                 ],
                 "retrieval_attempts": 1,
+                "rewritten_query": None,
                 "trace_id": "abc123-def456-ghi789",
             }
         }

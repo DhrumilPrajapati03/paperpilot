@@ -1,6 +1,7 @@
 import logging
 from typing import Dict, List, Optional
 
+from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from ..models import ReasoningStep, SourceItem, ToolArtefact
@@ -8,23 +9,43 @@ from ..models import ReasoningStep, SourceItem, ToolArtefact
 logger = logging.getLogger(__name__)
 
 
+def get_latest_documents(messages: List) -> List[Document]:
+    """Get the documents returned by the latest retrieval.
+
+    :param messages: List of messages from graph state
+    :returns: Retrieved chunks in search rank order, or an empty list
+    """
+    for msg in reversed(messages):
+        if isinstance(msg, ToolMessage) and msg.name == "retrieve_papers":
+            return msg.artifact or []
+
+    return []
+
+
 def extract_sources_from_tool_messages(messages: List) -> List[SourceItem]:
-    """Extract sources from tool messages in conversation.
+    """Extract the papers behind the latest retrieval.
+
+    Earlier retrievals are skipped because the answer only uses the latest one.
+    Papers are listed once each, in search rank order.
 
     :param messages: List of messages from graph state
     :returns: List of SourceItem objects
     """
-    sources = []
+    sources = {}
+    for doc in get_latest_documents(messages):
+        arxiv_id = doc.metadata["arxiv_id"].split("v")[0]  # Drop the version, e.g. 1706.03762v5
+        if arxiv_id in sources:
+            continue
+        authors = doc.metadata.get("authors") or ""
+        sources[arxiv_id] = SourceItem(
+            arxiv_id=arxiv_id,
+            title=doc.metadata.get("title") or "",
+            authors=[name.strip() for name in authors.split(",") if name.strip()],
+            url=f"https://arxiv.org/pdf/{arxiv_id}.pdf",
+            relevance_score=doc.metadata.get("score") or 0.0,
+        )
 
-    for msg in messages:
-        if isinstance(msg, ToolMessage) and hasattr(msg, "name"):
-            if msg.name == "retrieve_papers":
-                # Parse tool response for sources
-                # This would need to parse the actual document metadata
-                # For now, return empty list
-                pass
-
-    return sources
+    return list(sources.values())
 
 
 def extract_tool_artefacts(messages: List) -> List[ToolArtefact]:
