@@ -1,46 +1,69 @@
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
+from src.config import LangfuseSettings, Settings
 from src.main import app
+from src.services.embeddings.jina_client import JinaEmbeddingsClient
+from src.services.langfuse.client import LangfuseTracer
+from src.services.ollama.client import OllamaClient
+from src.services.opensearch.client import OpenSearchClient
 
-
-@pytest.fixture(scope="session")
-def anyio_backend() -> str:
-    """Async backend for testing."""
-    return "asyncio"
+HIT = {
+    "arxiv_id": "1706.03762v5",
+    "title": "Attention Is All You Need",
+    "authors": "Ashish Vaswani, Noam Shazeer",
+    "abstract": "We propose the Transformer.",
+    "published_date": "2017-06-12",
+    "pdf_url": "https://arxiv.org/pdf/1706.03762v5",
+    "chunk_text": "The Transformer relies entirely on self-attention.",
+    "chunk_id": "chunk-1",
+    "section_name": "Introduction",
+    "score": 0.9,
+}
 
 
 @pytest.fixture
-async def client():
-    """HTTP client for API testing with mocked services."""
-    # Mock database startup and session to prevent real connections
+def services():
+    """Mocked versions of every external service the API connects to."""
+    opensearch = Mock(spec=OpenSearchClient)
+    opensearch.client = MagicMock()
+    opensearch.index_name = "test-index"
+    opensearch.health_check.return_value = True
+    opensearch.setup_indices.return_value = {}
+    opensearch.get_index_stats.return_value = {"index_name": "test-index", "document_count": 1}
+    opensearch.search_unified.side_effect = lambda **_: {"total": 1, "hits": [dict(HIT)]}
+
+    embeddings = Mock(spec=JinaEmbeddingsClient)
+    embeddings.embed_query = AsyncMock(return_value=[0.1] * 1024)
+
+    async def stream(**_):
+        yield {"response": "Attention "}
+        yield {"response": "helps.", "done": True}
+
+    ollama = Mock(spec=OllamaClient)
+    ollama.generate_rag_answer = AsyncMock(return_value={"answer": "Attention helps."})
+    ollama.generate_rag_answer_stream = stream
+
+    return Mock(database=MagicMock(), opensearch=opensearch, embeddings=embeddings, ollama=ollama)
+
+
+@pytest.fixture
+async def client(services):
+    """HTTP client for an app that started up with mocked services and no Redis."""
+    untraced = Settings(langfuse=LangfuseSettings(enabled=False))
     with (
-        patch("src.db.interfaces.postgresql.PostgreSQLDatabase.startup") as mock_startup,
-        patch("src.db.interfaces.postgresql.PostgreSQLDatabase.get_session") as mock_get_session,
-        patch("src.services.opensearch.factory.make_opensearch_client") as mock_os,
-        patch("src.services.arxiv.factory.make_arxiv_client") as mock_arxiv,
-        patch("src.services.pdf_parser.factory.make_pdf_parser_service") as mock_pdf,
-        patch("src.services.ollama.client.OllamaClient") as mock_ollama,
-        patch("src.repositories.paper.PaperRepository.get_by_arxiv_id") as mock_get_by_id,
+        patch("src.main.make_database", return_value=services.database),
+        patch("src.main.make_opensearch_client", return_value=services.opensearch),
+        patch("src.main.make_embeddings_service", return_value=services.embeddings),
+        patch("src.main.make_ollama_client", return_value=services.ollama),
+        patch("src.main.make_langfuse_tracer", return_value=LangfuseTracer(untraced)),
+        patch("src.main.make_cache_client", side_effect=ConnectionError("no Redis in tests")),
+        patch("src.main.make_telegram_service", return_value=None),
+        patch("src.routers.ping.OllamaClient") as health_ollama,
     ):
-        # Mock startup to do nothing
-        mock_startup.return_value = None
-
-        # Mock get_session to return a mock session
-        mock_session = MagicMock()
-        mock_get_session.return_value.__enter__.return_value = mock_session
-        mock_get_session.return_value.__exit__.return_value = None
-
-        # Mock repository methods to return None (not found) by default
-        mock_get_by_id.return_value = None
-
-        # Set up other mock return values
-        mock_os.return_value = AsyncMock()
-        mock_arxiv.return_value = AsyncMock()
-        mock_pdf.return_value = AsyncMock()
-        mock_ollama.return_value = AsyncMock()
+        health_ollama.return_value.health_check = AsyncMock(return_value={"status": "healthy", "message": "ok"})
 
         async with LifespanManager(app) as manager:
             async with AsyncClient(transport=ASGITransport(app=manager.app), base_url="http://test") as client:

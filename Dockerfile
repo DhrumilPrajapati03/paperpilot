@@ -38,5 +38,5 @@ COPY --from=base /app /app
 # Add virtual environment to PATH
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Run the application
-CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"] 
+# One worker: Telegram allows only one process to poll for a bot's messages
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"] 
