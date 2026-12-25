@@ -10,6 +10,7 @@ from src.services.embeddings.jina_client import JinaEmbeddingsClient
 from src.services.langfuse.client import LangfuseTracer
 from src.services.ollama.client import OllamaClient
 from src.services.opensearch.client import OpenSearchClient
+from src.services.reranker.client import Reranker
 
 from .config import GraphConfig
 from .context import Context
@@ -46,6 +47,7 @@ class AgenticRAGService:
         embeddings_client: JinaEmbeddingsClient,
         langfuse_tracer: Optional[LangfuseTracer] = None,
         graph_config: Optional[GraphConfig] = None,
+        reranker: Optional[Reranker] = None,
     ):
         """Initialize agentic RAG service.
 
@@ -54,11 +56,13 @@ class AgenticRAGService:
         :param embeddings_client: Client for embeddings
         :param langfuse_tracer: Optional Langfuse tracer
         :param graph_config: Configuration for graph execution
+        :param reranker: Optional reranker for search results
         """
         self.opensearch = opensearch_client
         self.ollama = ollama_client
         self.embeddings = embeddings_client
         self.langfuse_tracer = langfuse_tracer
+        self.reranker = reranker
         self.graph_config = graph_config or GraphConfig()
 
         logger.info("Initializing AgenticRAGService with configuration:")
@@ -91,6 +95,7 @@ class AgenticRAGService:
             embeddings_client=self.embeddings,
             top_k=self.graph_config.top_k,
             use_hybrid=self.graph_config.use_hybrid,
+            reranker=self.reranker,
         )
         tools = [retriever_tool]
 

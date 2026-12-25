@@ -15,6 +15,7 @@ from src.services.langfuse.factory import make_langfuse_tracer
 from src.services.ollama.factory import make_ollama_client
 from src.services.opensearch.factory import make_opensearch_client
 from src.services.pdf_parser.factory import make_pdf_parser_service
+from src.services.reranker.factory import make_reranker
 from src.services.telegram.factory import make_telegram_service
 
 # Setup logging
@@ -69,6 +70,7 @@ async def lifespan(app: FastAPI):
     app.state.embeddings_service = make_embeddings_service()
     app.state.ollama_client = make_ollama_client()
     app.state.langfuse_tracer = make_langfuse_tracer()
+    app.state.reranker = make_reranker(settings)
     try:
         app.state.cache_client = make_cache_client(settings)
     except Exception as e:

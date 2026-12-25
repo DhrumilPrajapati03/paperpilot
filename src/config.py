@@ -159,6 +159,20 @@ class TelegramSettings(BaseConfigSettings):
     enabled: bool = False
 
 
+class RerankerSettings(BaseConfigSettings):
+    model_config = SettingsConfigDict(
+        env_file=[".env", str(ENV_FILE_PATH)],
+        env_prefix="RERANKER__",
+        extra="ignore",
+        frozen=True,
+        case_sensitive=False,
+    )
+
+    enabled: bool = False
+    model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    candidate_multiplier: int = Field(default=4, ge=1)  # Fetch top_k * multiplier chunks to rerank
+
+
 class Settings(BaseConfigSettings):
     app_version: str = "0.1.0"
     debug: bool = True
@@ -184,6 +198,7 @@ class Settings(BaseConfigSettings):
     langfuse: LangfuseSettings = Field(default_factory=LangfuseSettings)
     redis: RedisSettings = Field(default_factory=RedisSettings)
     telegram: TelegramSettings = Field(default_factory=TelegramSettings)
+    reranker: RerankerSettings = Field(default_factory=RerankerSettings)
 
     @field_validator("postgres_database_url")
     @classmethod

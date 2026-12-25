@@ -4,6 +4,7 @@ from src.services.embeddings.jina_client import JinaEmbeddingsClient
 from src.services.langfuse.client import LangfuseTracer
 from src.services.ollama.client import OllamaClient
 from src.services.opensearch.client import OpenSearchClient
+from src.services.reranker.client import Reranker
 
 from .agentic_rag import AgenticRAGService
 from .config import GraphConfig
@@ -17,6 +18,7 @@ def make_agentic_rag_service(
     top_k: int = 3,
     use_hybrid: bool = True,
     model: str = "llama3.2:1b",
+    reranker: Optional[Reranker] = None,
 ) -> AgenticRAGService:
     """
     Create AgenticRAGService with dependency injection.
@@ -29,6 +31,7 @@ def make_agentic_rag_service(
         top_k: Number of documents to retrieve (default: 3)
         use_hybrid: Use hybrid search (default: True)
         model: Default Ollama model for all LLM calls (default: "llama3.2:1b")
+        reranker: Optional reranker for search results
 
     Returns:
         Configured AgenticRAGService instance
@@ -46,4 +49,5 @@ def make_agentic_rag_service(
         embeddings_client=embeddings_client,
         langfuse_tracer=langfuse_tracer,
         graph_config=graph_config,
+        reranker=reranker,
     )

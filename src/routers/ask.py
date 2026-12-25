@@ -5,7 +5,7 @@ from typing import Dict, List
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
-from src.dependencies import CacheDep, EmbeddingsDep, LangfuseDep, OllamaDep, OpenSearchDep
+from src.dependencies import CacheDep, EmbeddingsDep, LangfuseDep, OllamaDep, OpenSearchDep, RerankerDep
 from src.schemas.api.ask import AskRequest, AskResponse
 from src.services.langfuse.tracer import RAGTracer
 
@@ -22,6 +22,7 @@ async def _prepare_chunks_and_sources(
     embeddings_service,
     rag_tracer: RAGTracer,
     trace=None,
+    reranker=None,
 ) -> tuple[List[Dict], List[str], List[str]]:
     """Retrieve and prepare chunks for RAG with clean tracing."""
 
@@ -42,7 +43,7 @@ async def _prepare_chunks_and_sources(
         search_results = opensearch_client.search_unified(
             query=request.query,
             query_embedding=query_embedding,
-            size=request.top_k,
+            size=reranker.candidate_count(request.top_k) if reranker else request.top_k,
             from_=0,
             categories=request.categories,
             use_hybrid=request.use_hybrid and query_embedding is not None,
@@ -54,7 +55,11 @@ async def _prepare_chunks_and_sources(
         arxiv_ids = []
         sources_set = set()
 
-        for hit in search_results.get("hits", []):
+        hits = search_results.get("hits", [])
+        if reranker:
+            hits = await reranker.rerank_or_keep(request.query, hits, request.top_k)
+
+        for hit in hits:
             arxiv_id = hit.get("arxiv_id", "")
 
             # Minimal chunk data for LLM
@@ -84,6 +89,7 @@ async def ask_question(
     ollama_client: OllamaDep,
     langfuse_tracer: LangfuseDep,
     cache_client: CacheDep,
+    reranker: RerankerDep,
 ) -> AskResponse:
     """Clean RAG endpoint with essential tracing and exact match caching."""
 
@@ -108,7 +114,7 @@ async def ask_question(
 
             # Retrieve chunks
             chunks, sources, _ = await _prepare_chunks_and_sources(
-                request, opensearch_client, embeddings_service, rag_tracer, trace
+                request, opensearch_client, embeddings_service, rag_tracer, trace, reranker
             )
 
             if not chunks:
@@ -175,6 +181,7 @@ async def ask_question_stream(
     ollama_client: OllamaDep,
     langfuse_tracer: LangfuseDep,
     cache_client: CacheDep,
+    reranker: RerankerDep,
 ) -> StreamingResponse:
     """Clean streaming RAG endpoint."""
 
@@ -211,7 +218,7 @@ async def ask_question_stream(
 
                 # Retrieve chunks
                 chunks, sources, _ = await _prepare_chunks_and_sources(
-                    request, opensearch_client, embeddings_service, rag_tracer, trace
+                    request, opensearch_client, embeddings_service, rag_tracer, trace, reranker
                 )
 
                 if not chunks:

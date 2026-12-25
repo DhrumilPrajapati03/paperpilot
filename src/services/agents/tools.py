@@ -1,10 +1,12 @@
 import logging
+from typing import Optional
 
 from langchain_core.documents import Document
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from src.services.embeddings.jina_client import JinaEmbeddingsClient
 from src.services.opensearch.client import OpenSearchClient
+from src.services.reranker.client import Reranker
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +16,7 @@ def create_retriever_tool(
     embeddings_client: JinaEmbeddingsClient,
     top_k: int = 3,
     use_hybrid: bool = True,
+    reranker: Optional[Reranker] = None,
 ):
     """Create a retriever tool that wraps OpenSearch service.
 
@@ -24,6 +27,7 @@ def create_retriever_tool(
     :param embeddings_client: Existing Jina embeddings service
     :param top_k: Number of chunks to retrieve
     :param use_hybrid: Use hybrid search (BM25 + vector)
+    :param reranker: Optional reranker applied to the search results
     :returns: LangChain tool for retrieving papers
     """
 
@@ -63,7 +67,7 @@ def create_retriever_tool(
         search_results = opensearch_client.search_unified(
             query=query,
             query_embedding=query_embedding,
-            size=run_top_k,
+            size=reranker.candidate_count(run_top_k) if reranker else run_top_k,
             use_hybrid=run_use_hybrid,
             categories=overrides.get("categories"),
         )
@@ -71,6 +75,8 @@ def create_retriever_tool(
         # Convert SearchHit to LangChain Document
         documents = []
         hits = search_results.get("hits", [])
+        if reranker:
+            hits = await reranker.rerank_or_keep(query, hits, run_top_k)
         logger.info(f"Found {len(hits)} documents from OpenSearch")
 
         for hit in hits:
