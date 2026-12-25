@@ -1,10 +1,10 @@
 """Tests for AgenticRAGService using LangGraph 2.0 Runtime pattern."""
 
-import pytest
 from unittest.mock import AsyncMock, Mock
+
+import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-
 from src.dependencies import get_agentic_rag_service
 from src.main import app
 from src.services.agents.agentic_rag import AgenticRAGService
@@ -197,9 +197,7 @@ class TestAgenticRAGFullWorkflow:
             GradeDocuments: GradeDocuments(binary_score="no", reasoning="Off topic"),
             QueryRewriteOutput: QueryRewriteOutput(rewritten_query="another query", reasoning="Retry"),
         }
-        scripted_llm.with_structured_output.side_effect = lambda schema: Mock(
-            ainvoke=AsyncMock(return_value=replies[schema])
-        )
+        scripted_llm.with_structured_output.side_effect = lambda schema: Mock(ainvoke=AsyncMock(return_value=replies[schema]))
 
         result = await test_service.ask(query="attention stuff")
 
