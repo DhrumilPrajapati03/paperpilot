@@ -40,6 +40,21 @@ async def test_ask_endpoint_with_categories(client):
     assert response.status_code in [200, 500, 503]
 
 
+async def test_ask_returns_answer_with_sources(client):
+    response = await client.post("/api/v1/ask", json={"query": "What is attention?"})
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == "Attention helps."
+    assert response.json()["sources"] == ["https://arxiv.org/pdf/1706.03762.pdf"]
+
+
+async def test_stream_sends_the_whole_answer(client):
+    response = await client.post("/api/v1/stream", json={"query": "What is attention?"})
+
+    assert response.status_code == 200
+    assert '"answer": "Attention helps.", "done": true' in response.text
+
+
 async def test_ask_endpoint_validation_errors(client):
     response = await client.post("/api/v1/ask", json={"query": "", "model": "llama3.2:3b"})
     assert response.status_code == 422

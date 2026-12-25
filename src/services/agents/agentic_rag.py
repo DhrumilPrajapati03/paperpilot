@@ -354,6 +354,7 @@ class AgenticRAGService:
                 "answer": answer,
                 "sources": sources,
                 "chunks_used": chunks_used,
+                "trace_id": trace.trace_id if trace else None,
                 "reasoning_steps": reasoning_steps,
                 "retrieval_attempts": retrieval_attempts,
                 "rewritten_query": result.get("rewritten_query"),
