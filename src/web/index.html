@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+    <meta name="description" content="Ask questions about recent arXiv papers and get answers with links to the sources.">
+    <title>PaperPilot</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="/fonts/stix-two-text.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" type="module"></script>
+  </head>
+  <body>
+    <a class="skip" href="#question">Skip to the question box</a>
+
+    <header class="masthead">
+      <h1>PaperPilot</h1>
+      <p id="status" class="status" role="status"></p>
+      <a href="/docs">API docs</a>
+    </header>
+
+    <aside class="library" aria-labelledby="library-title">
+      <h2 id="library-title">Papers</h2>
+      <label class="filter" id="filter-field" hidden>
+        <span class="visually-hidden">Filter papers</span>
+        <input type="search" id="filter" placeholder="Filter by title, author or category" autocomplete="off">
+      </label>
+      <ul id="papers" class="shelf"></ul>
+      <p id="library-note" class="library-note" hidden></p>
+    </aside>
+
+    <main>
+      <section id="welcome" class="sheet welcome">
+        <h2>Ask the papers on your desk</h2>
+        <p>
+          Answers are written from the papers in your library and link back to them.
+          Each question is answered on its own, so name the paper or topic you mean.
+        </p>
+        <ul id="starters" class="starters"></ul>
+      </section>
+
+      <div id="thread" class="thread"></div>
+      <p id="announcer" class="visually-hidden" role="status"></p>
+
+      <form id="composer" class="composer">
+        <label for="question" class="visually-hidden">Your question</label>
+        <textarea id="question" rows="1" maxlength="1000" required placeholder="Ask about a paper, method or result"></textarea>
+
+        <div class="composer-bar">
+          <fieldset class="modes">
+            <legend class="visually-hidden">Answer type</legend>
+            <label><input type="radio" name="mode" value="quick" checked><span>Quick</span></label>
+            <label><input type="radio" name="mode" value="checked"><span>Checked</span></label>
+          </fieldset>
+          <p id="mode-hint" class="hint"></p>
+          <button type="button" class="quiet" popovertarget="settings"><span class="wide-only">Search settings</span><span class="narrow-only">Settings</span></button>
+          <button type="submit" id="ask" class="primary">Ask</button>
+          <button type="button" id="stop" class="primary" hidden>Stop</button>
+        </div>
+      </form>
+
+      <div id="settings" class="settings" popover>
+        <h2>Search settings</h2>
+        <label for="passages">Passages to read: <output id="passages-value" for="passages">3</output></label>
+        <input type="range" id="passages" min="1" max="10" value="3">
+        <p class="hint">More passages give more context but take longer.</p>
+        <label class="check"><input type="checkbox" id="hybrid" checked> Search by meaning as well as keywords</label>
+        <label for="categories">Only these arXiv categories</label>
+        <input type="text" id="categories" placeholder="cs.AI, cs.LG" autocomplete="off" spellcheck="false">
+        <button type="button" class="quiet" popovertarget="settings" popovertargetaction="hide">Done</button>
+      </div>
+    </main>
+
+    <dialog id="paper" class="paper-dialog" closedby="any" aria-labelledby="paper-title">
+      <div class="stamped">
+        <p class="stamp" id="paper-stamp"></p>
+        <div class="paper-body">
+          <button type="button" class="quiet close" data-close>Close</button>
+          <h2 id="paper-title"></h2>
+          <p id="paper-authors" class="authors"></p>
+          <div class="actions">
+            <button type="button" id="paper-ask" class="primary">Ask about this paper</button>
+            <button type="button" id="paper-summarize" class="secondary">Summarize</button>
+            <a id="paper-pdf" class="secondary" target="_blank" rel="noopener">Open PDF</a>
+          </div>
+          <div id="paper-summary" aria-live="polite"></div>
+          <h3>Abstract</h3>
+          <p id="paper-abstract" class="abstract"></p>
+          <p id="paper-note" class="hint"></p>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="key-dialog" class="key-dialog" aria-labelledby="key-title">
+      <form id="key-form" method="dialog">
+        <h2 id="key-title">Enter the API key</h2>
+        <p>This server only answers requests that carry its key. It is kept until you close this tab.</p>
+        <label for="key">API key</label>
+        <input type="password" id="key" required autocomplete="off">
+        <button type="submit" class="primary">Save key</button>
+      </form>
+    </dialog>
+
+    <noscript><p class="sheet">PaperPilot needs JavaScript. The API works without it: see <a href="/docs">the API docs</a>.</p></noscript>
+  </body>
+</html>

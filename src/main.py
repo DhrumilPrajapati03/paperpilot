@@ -1,9 +1,11 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import uvicorn
 from fastapi import Depends, FastAPI
+from fastapi.staticfiles import StaticFiles
 from src.auth import require_api_key
 from src.config import get_settings
 from src.db.factory import make_database
@@ -131,6 +133,9 @@ app.include_router(papers.router, prefix="/api/v1", dependencies=protected)  # P
 app.include_router(ask_router, prefix="/api/v1", dependencies=protected)  # RAG question answering with LLM
 app.include_router(stream_router, prefix="/api/v1", dependencies=protected)  # Streaming RAG responses
 app.include_router(agentic_ask.router, dependencies=protected)  # Agentic RAG with intelligent retrieval
+
+# Web UI. Mounted last because "/" matches every path. The page is public; the API calls it makes are not.
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True), name="web")
 
 
 if __name__ == "__main__":

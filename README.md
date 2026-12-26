@@ -45,6 +45,10 @@ It gives up after two searches rather than answering from irrelevant papers.
 
 ## Screenshots
 
+**Paper library, in dark mode:** each sheet carries its arXiv stamp, and opens to the abstract and a summary.
+
+![The home page in dark mode, with stored papers on the left](docs/images/web-ui-dark.png)
+
 **Agent trace in Langfuse:** every step of an answer, with timings, token counts and user feedback.
 
 ![Langfuse trace of one agent run](docs/images/langfuse-trace.png)
@@ -73,7 +77,8 @@ curl -X POST http://localhost:8000/api/v1/ask-agentic \
   -d '{"query": "How does self-attention work?", "top_k": 3}'
 ```
 
-The web UI starts with `uv run python gradio_launcher.py` and runs at http://localhost:7861.
+The web UI is at http://localhost:8000. **Quick** streams an answer from one search; **Checked** uses the agent.
+It is plain HTML, CSS and JavaScript in [src/web](src/web), served by the API, with no build step.
 
 ## API
 

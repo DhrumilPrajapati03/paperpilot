@@ -18,9 +18,6 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=/app/pyproject.toml \
     uv sync --frozen --no-dev
 
-# Copy source code
-COPY src /app/src
-
 FROM python:3.12.8-slim AS final
 
 EXPOSE 8000
@@ -32,8 +29,9 @@ ENV APP_VERSION=$VERSION
 
 WORKDIR /app
 
-# Copy the virtual environment from the base stage
-COPY --from=base /app /app
+# The environment and the code are separate layers, so a code change doesn't copy the environment again
+COPY --from=base /app/.venv /app/.venv
+COPY src /app/src
 
 # Add virtual environment to PATH
 ENV PATH="/app/.venv/bin:$PATH"
