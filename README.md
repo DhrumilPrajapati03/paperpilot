@@ -43,10 +43,12 @@ It gives up after two searches rather than answering from irrelevant papers.
 
 ## Quick start
 
-You need Docker with at least 8 GB of memory, and a free [Jina AI](https://jina.ai/embeddings/) key.
+You need Docker with at least 12 GB of memory. On 8 GB, answers can fail while Airflow is parsing papers; run
+`docker compose stop airflow opensearch-dashboards` once they are loaded. A free [Jina AI](https://jina.ai/embeddings/) key turns on hybrid
+search; without one, papers are indexed for keyword search only and need reindexing once you add a key.
 
 ```bash
-cp .env.example .env          # then set JINA_API_KEY
+cp .env.example .env          # then set JINA_API_KEY, if you have one
 docker compose up --build -d
 docker compose exec ollama ollama pull llama3.2:1b
 ```
@@ -83,7 +85,8 @@ Every option is listed in [.env.example](.env.example). The main ones:
 
 | Variable | Effect |
 |---|---|
-| `JINA_API_KEY` | Embeddings for hybrid search |
+| `JINA_API_KEY` | Embeddings for hybrid search. Empty means keyword search only |
+| `POSTGRES_HOST_PORT` | Port Postgres is published on, if 5432 is taken |
 | `OLLAMA_MODEL` | Local LLM. Larger models follow the agent's structured output more reliably |
 | `API_KEY` | When set, all endpoints except health require it in `X-API-Key` |
 | `RERANKER__ENABLED` | Turn on reranking. The model downloads on first use |

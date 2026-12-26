@@ -26,6 +26,8 @@ dependencies = [
     "langchain-core>=0.3.0",
     "langchain-community>=0.3.0",
     "langchain-ollama>=0.3.0",
+    "torch>=2.8.0,<2.9",
+    "torchvision>=0.23.0,<0.24",
 ]
 readme = "README.md"
 
@@ -51,6 +53,16 @@ dev = [
 viz = [
     "grandalf>=0.8",
 ]
+
+# The containers have no GPU, so skip the CUDA libraries that PyPI's Linux builds pull in
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [tool.ruff]
 line-length = 130

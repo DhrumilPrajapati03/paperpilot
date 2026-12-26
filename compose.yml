@@ -159,7 +159,7 @@ services:
       - POSTGRES_HOST_AUTH_METHOD=password
       - PGDATA=/var/lib/postgresql/data/pgdata
     ports:
-      - "5432:5432"
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -291,13 +291,18 @@ services:
       REDIS_PORT: 6379
       REDIS_AUTH: ${LANGFUSE_REDIS_PASSWORD}
       REDIS_TLS_ENABLED: "false"
-      LANGFUSE_INIT_ORG_NAME: "RAG Organization"
-      LANGFUSE_INIT_PROJECT_NAME: "Agentic RAG"
+      # Created on first start, with the API keys from .env
+      LANGFUSE_INIT_ORG_ID: paperpilot
+      LANGFUSE_INIT_ORG_NAME: PaperPilot
+      LANGFUSE_INIT_PROJECT_ID: paperpilot
+      LANGFUSE_INIT_PROJECT_NAME: PaperPilot
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE__PUBLIC_KEY:-}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE__SECRET_KEY:-}
       LANGFUSE_INIT_USER_EMAIL: "admin@example.com"
       LANGFUSE_INIT_USER_NAME: "Admin User"
       LANGFUSE_INIT_USER_PASSWORD: "admin123"
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:3000/api/public/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://$$(hostname):3000/api/public/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -345,7 +350,7 @@ services:
       - rag-network
 
   langfuse-minio:
-    image: docker.io/minio/minio
+    image: cgr.dev/chainguard/minio
     container_name: rag-langfuse-minio
     restart: unless-stopped
     entrypoint: sh
