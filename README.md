@@ -3,6 +3,8 @@
 Ask questions about recent arXiv papers and get answers with links to the sources. PaperPilot ingests papers
 on a schedule, indexes them for keyword and vector search, and answers with an agent running on a local LLM.
 
+![The web UI answering a question about a paper, with a link to the source PDF](docs/images/web-ui.png)
+
 ## Features
 
 - **Agentic answers:** a LangGraph agent rejects off-topic questions, grades what it retrieved, and rewrites
@@ -40,6 +42,16 @@ flowchart LR
 ```
 
 It gives up after two searches rather than answering from irrelevant papers.
+
+## Screenshots
+
+**Agent trace in Langfuse:** every step of an answer, with timings, token counts and user feedback.
+
+![Langfuse trace of one agent run](docs/images/langfuse-trace.png)
+
+**Ingestion in Airflow:** fetch, parse, index and report.
+
+![Airflow graph of the paper ingestion pipeline](docs/images/airflow-pipeline.png)
 
 ## Quick start
 
