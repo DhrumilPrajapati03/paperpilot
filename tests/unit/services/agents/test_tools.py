@@ -115,3 +115,16 @@ async def test_retriever_tool_metadata_fields(mock_opensearch_client, mock_jina_
     assert "score" in doc.metadata
     assert "source" in doc.metadata
     assert "section" in doc.metadata
+
+
+@pytest.mark.asyncio
+async def test_retriever_tool_falls_back_to_bm25_without_embeddings(mock_opensearch_client, mock_jina_embeddings_client):
+    """Search must still work when the embeddings service is not available."""
+    mock_jina_embeddings_client.embed_query = AsyncMock(side_effect=ValueError("JINA_API_KEY is not set"))
+    tool = create_retriever_tool(mock_opensearch_client, mock_jina_embeddings_client)
+
+    result = await tool.ainvoke({"query": "machine learning"})
+
+    assert len(result) == 2
+    assert all(doc.metadata["search_mode"] == "bm25" for doc in result)
+    assert mock_opensearch_client.search_unified.call_args.kwargs["query_embedding"] is None

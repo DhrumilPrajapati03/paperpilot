@@ -202,6 +202,7 @@ class TestAgenticRAGFullWorkflow:
         result = await test_service.ask(query="attention stuff")
 
         assert "couldn't find relevant research papers" in result["answer"]
+        assert result["reasoning_steps"][-1] == "Declined to answer"
         assert result["sources"] == []
         assert result["chunks_used"] == 0
 

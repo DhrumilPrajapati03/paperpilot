@@ -73,6 +73,9 @@ class JinaEmbeddingsClient:
         :param query: Query text to embed
         :returns: Embedding vector for the query
         """
+        if not self.api_key:
+            raise ValueError("JINA_API_KEY is not set")
+
         request_data = JinaEmbeddingRequest(model="jina-embeddings-v3", task="retrieval.query", dimensions=1024, input=[query])
 
         try:

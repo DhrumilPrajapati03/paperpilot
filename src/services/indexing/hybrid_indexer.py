@@ -63,10 +63,14 @@ class HybridIndexingService:
 
             # Step 2: Generate embeddings for chunks
             chunk_texts = [chunk.text for chunk in chunks]
-            embeddings = await self.embeddings_client.embed_passages(
-                texts=chunk_texts,
-                batch_size=50,  # Process in batches
-            )
+            if self.embeddings_client.api_key:
+                embeddings = await self.embeddings_client.embed_passages(
+                    texts=chunk_texts,
+                    batch_size=50,  # Process in batches
+                )
+            else:
+                logger.warning(f"JINA_API_KEY is not set, indexing {arxiv_id} for keyword search only")
+                embeddings = [None] * len(chunks)
 
             if len(embeddings) != len(chunks):
                 logger.error(f"Embedding count mismatch: {len(embeddings)} != {len(chunks)}")
@@ -86,7 +90,7 @@ class HybridIndexingService:
                     "start_char": chunk.metadata.start_char,
                     "end_char": chunk.metadata.end_char,
                     "section_title": chunk.metadata.section_title,
-                    "embedding_model": "jina-embeddings-v3",
+                    "embedding_model": "jina-embeddings-v3" if embedding else None,
                     # Denormalized paper metadata for efficient search
                     "title": paper_data.get("title", ""),
                     "authors": ", ".join(paper_data.get("authors", []))
@@ -107,7 +111,7 @@ class HybridIndexingService:
             return {
                 "chunks_created": len(chunks),
                 "chunks_indexed": results["success"],
-                "embeddings_generated": len(embeddings),
+                "embeddings_generated": sum(e is not None for e in embeddings),
                 "errors": results["failed"],
             }
 

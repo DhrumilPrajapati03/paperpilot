@@ -14,15 +14,21 @@ router = APIRouter(prefix="/papers", tags=["papers"])
 # Ollama's default context is about 4,000 tokens, so leave room for the instructions and the reply
 MAX_TEXT_CHARS = 10_000
 
-SUMMARY_PROMPT = """Summarize this research paper for a technical reader.
-Use only the text below. If something is not covered, write "Not stated".
+# Structured output only shows the model the field names, so the prompt has to explain them
+SUMMARY_FIELDS = "\n".join(f"- {name}: {field.description}" for name, field in PaperSummary.model_fields.items())
 
-Title: {title}
+SUMMARY_PROMPT = """Title: {title}
 
 Abstract: {abstract}
 
 Start of the paper:
-{text}"""
+{text}
+
+---
+Summarize the paper above for a technical reader, in your own words.
+Reply in JSON with these fields, each one to three full sentences:
+{fields}
+Use only the text above. If something is not covered, write "Not stated"."""
 
 
 def _get_paper(session, arxiv_id: str) -> Paper:
@@ -48,7 +54,9 @@ async def summarize_paper(arxiv_id: str, session: SessionDep, ollama: OllamaDep,
     """Summarize a paper with the local LLM."""
     paper = _get_paper(session, arxiv_id)
     text = (paper.raw_text or "")[:MAX_TEXT_CHARS]
-    prompt = SUMMARY_PROMPT.format(title=paper.title, abstract=paper.abstract, text=text or "(not available)")
+    prompt = SUMMARY_PROMPT.format(
+        title=paper.title, abstract=paper.abstract, text=text or "(not available)", fields=SUMMARY_FIELDS
+    )
 
     try:
         llm = ollama.get_langchain_model(model=settings.ollama_model)

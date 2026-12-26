@@ -71,7 +71,9 @@ async def test_summary_uses_the_full_text(client, services):
 
     assert data["summary"] == SUMMARY.model_dump()
     assert data["full_text_used"] is True
-    assert "Full text" in llm.with_structured_output.return_value.ainvoke.call_args.args[0]
+    prompt = llm.with_structured_output.return_value.ainvoke.call_args.args[0]
+    assert "Full text" in prompt
+    assert "- tldr: The paper in one or two sentences" in prompt
 
 
 async def test_summary_reports_llm_failure(client, services):

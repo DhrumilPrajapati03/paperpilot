@@ -323,7 +323,7 @@ class OpenSearchClient:
     def bulk_index_chunks(self, chunks: List[Dict[str, Any]]) -> Dict[str, int]:
         """Bulk index multiple chunks with embeddings.
 
-        :param chunks: List of dicts with 'chunk_data' and 'embedding'
+        :param chunks: List of dicts with 'chunk_data' and 'embedding' (None for keyword search only)
         :returns: Statistics
         """
         from opensearchpy import helpers
@@ -332,7 +332,8 @@ class OpenSearchClient:
             actions = []
             for chunk in chunks:
                 chunk_data = chunk["chunk_data"].copy()
-                chunk_data["embedding"] = chunk["embedding"]
+                if chunk["embedding"] is not None:
+                    chunk_data["embedding"] = chunk["embedding"]
 
                 action = {"_index": self.index_name, "_source": chunk_data}
                 actions.append(action)

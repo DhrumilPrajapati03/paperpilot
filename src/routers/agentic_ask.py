@@ -51,7 +51,7 @@ async def ask_agentic(
             answer=result["answer"],
             sources=result.get("sources", []),
             chunks_used=result.get("chunks_used", 0),
-            search_mode="hybrid" if request.use_hybrid else "bm25",
+            search_mode=result.get("search_mode") or ("hybrid" if request.use_hybrid else "bm25"),
             reasoning_steps=result.get("reasoning_steps", []),
             retrieval_attempts=result.get("retrieval_attempts", 0),
             rewritten_query=result.get("rewritten_query"),

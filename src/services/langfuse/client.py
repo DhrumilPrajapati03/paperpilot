@@ -155,6 +155,8 @@ class LangfuseTracer:
     def end_span(self, span, output: Optional[Any] = None, metadata: Optional[Dict[str, Any]] = None) -> None:
         """Record the result of a span and end it."""
         self.update_span(span, output=output, metadata=metadata)
+        if span:
+            span.end()
 
     def get_trace_id(self, trace=None) -> Optional[str]:
         """
@@ -381,7 +383,7 @@ class LangfuseTracer:
         status_message: Optional[str] = None,
     ):
         """
-        Update a span with output and metadata.
+        Update a span with output and metadata, without ending it.
 
         Args:
             span: Span object from start_span()
@@ -406,6 +408,5 @@ class LangfuseTracer:
 
             if update_data:
                 span.update(**update_data)
-            span.end()
         except Exception as e:
             logger.error(f"Error updating span: {e}")

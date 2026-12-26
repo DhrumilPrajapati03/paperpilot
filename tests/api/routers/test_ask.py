@@ -55,6 +55,16 @@ async def test_stream_sends_the_whole_answer(client):
     assert '"answer": "Attention helps.", "done": true' in response.text
 
 
+async def test_ask_reports_bm25_when_embeddings_fail(client, services):
+    services.embeddings.embed_query.side_effect = ValueError("JINA_API_KEY is not set")
+
+    response = await client.post("/api/v1/ask", json={"query": "What is attention?"})
+    stream = await client.post("/api/v1/stream", json={"query": "What is attention?"})
+
+    assert response.json()["search_mode"] == "bm25"
+    assert '"search_mode": "bm25"' in stream.text
+
+
 async def test_ask_endpoint_validation_errors(client):
     response = await client.post("/api/v1/ask", json={"query": "", "model": "llama3.2:3b"})
     assert response.status_code == 422

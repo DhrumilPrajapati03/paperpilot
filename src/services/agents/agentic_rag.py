@@ -323,7 +323,8 @@ class AgenticRAGService:
             sources = self._extract_sources(result)
             # Rejected and out-of-scope questions are answered without any chunks
             answered = result.get("routing_decision") == "generate_answer"
-            chunks_used = len(get_latest_documents(result["messages"])) if answered else 0
+            documents = get_latest_documents(result["messages"])
+            chunks_used = len(documents) if answered else 0
             retrieval_attempts = result.get("retrieval_attempts", 0)
             reasoning_steps = self._extract_reasoning_steps(result)
 
@@ -338,7 +339,6 @@ class AgenticRAGService:
                         "execution_time": execution_time,
                     }
                 )
-                trace.end()
                 self.langfuse_tracer.flush()
 
             logger.info("=" * 80)
@@ -354,6 +354,8 @@ class AgenticRAGService:
                 "answer": answer,
                 "sources": sources,
                 "chunks_used": chunks_used,
+                # None when nothing was retrieved
+                "search_mode": documents[0].metadata.get("search_mode") if documents else None,
                 "trace_id": trace.trace_id if trace else None,
                 "reasoning_steps": reasoning_steps,
                 "retrieval_attempts": retrieval_attempts,
@@ -369,7 +371,6 @@ class AgenticRAGService:
             # Update trace with error (cleanup handled by context manager)
             if trace:
                 trace.update(output={"error": str(e)}, level="ERROR")
-                trace.end()
                 self.langfuse_tracer.flush()
 
             raise
@@ -407,7 +408,10 @@ class AgenticRAGService:
         if result.get("rewritten_query"):
             steps.append("Rewritten query for better results")
 
-        steps.append("Generated answer from context")
+        if result.get("routing_decision") == "generate_answer":
+            steps.append("Generated answer from context")
+        else:
+            steps.append("Declined to answer")
 
         return steps
 

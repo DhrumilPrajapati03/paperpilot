@@ -27,7 +27,7 @@ def parse_args() -> argparse.Namespace:
     run = commands.add_parser("run", help="compare retrieval modes")
     run.add_argument("--dataset", type=Path, default=Path("eval/questions.jsonl"))
     run.add_argument("--k", type=int, default=5)
-    run.add_argument("--modes", nargs="+", choices=MODES, default=list(MODES))
+    run.add_argument("--modes", nargs="+", choices=MODES, help="default: all that can run")
     run.add_argument("--output", type=Path, default=Path("eval/results.json"))
     return parser.parse_args()
 
@@ -47,12 +47,19 @@ async def main() -> None:
         print(f"Wrote {len(questions)} questions to {args.output}. Review them before using the scores.")
         return
 
+    modes = args.modes or list(MODES)
+    if not settings.jina_api_key:
+        if args.modes and any(mode.startswith("hybrid") for mode in modes):
+            sys.exit("Hybrid modes need JINA_API_KEY")
+        modes = [mode for mode in modes if not mode.startswith("hybrid")]
+        print("JINA_API_KEY is not set, so hybrid modes are skipped")
+
     results = await evaluate(
         load_questions(args.dataset),
         opensearch,
         make_embeddings_service(),
         Reranker(settings.reranker.model),
-        args.modes,
+        modes,
         args.k,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)

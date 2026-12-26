@@ -39,6 +39,7 @@ def test_request_records_root_and_child_spans(enabled):
     trace.update_trace.assert_called_once_with(user_id="user", session_id="session_user")
     assert trace.start_span.call_args.kwargs["name"] == "search_retrieval"
     assert trace.start_span.return_value.update.call_args.kwargs["output"]["chunks_returned"] == 1
+    trace.start_span.return_value.end.assert_called_once()
 
 
 def test_feedback_is_sent_as_a_score(enabled):

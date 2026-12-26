@@ -157,7 +157,7 @@ class OllamaClient:
 
                     return result
                 else:
-                    raise OllamaException(f"Generation failed: {response.status_code}")
+                    raise OllamaException(f"Generation failed: {response.status_code} {response.text[:300]}")
 
         except httpx.ConnectError as e:
             raise OllamaConnectionError(f"Cannot connect to Ollama service: {e}")
@@ -188,7 +188,8 @@ class OllamaClient:
 
                 async with client.stream("POST", f"{self.base_url}/api/generate", json=data) as response:
                     if response.status_code != 200:
-                        raise OllamaException(f"Streaming generation failed: {response.status_code}")
+                        body = (await response.aread()).decode(errors="replace")
+                        raise OllamaException(f"Streaming generation failed: {response.status_code} {body[:300]}")
 
                     async for line in response.aiter_lines():
                         if line.strip():

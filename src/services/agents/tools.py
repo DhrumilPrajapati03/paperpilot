@@ -50,17 +50,19 @@ def create_retriever_tool(
         overrides = config.get("configurable", {})
         run_top_k = overrides.get("top_k", top_k)
         run_use_hybrid = overrides.get("use_hybrid", use_hybrid)
-        search_mode = "hybrid" if run_use_hybrid else "bm25"
 
         logger.info(f"Retrieving papers for query: {query[:100]}...")
-        logger.debug(f"Search mode: {search_mode}, top_k: {run_top_k}")
 
         # BM25 search doesn't need an embedding
         query_embedding = None
         if run_use_hybrid:
             logger.debug("Generating query embedding")
-            query_embedding = await embeddings_client.embed_query(query)
-            logger.debug(f"Generated embedding with {len(query_embedding)} dimensions")
+            try:
+                query_embedding = await embeddings_client.embed_query(query)
+            except Exception as e:
+                logger.warning(f"Failed to generate embeddings, falling back to BM25: {e}")
+        search_mode = "hybrid" if query_embedding else "bm25"
+        logger.debug(f"Search mode: {search_mode}, top_k: {run_top_k}")
 
         # Search using OpenSearch
         logger.debug("Searching OpenSearch")

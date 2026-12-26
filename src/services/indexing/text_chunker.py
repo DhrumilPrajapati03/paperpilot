@@ -87,6 +87,9 @@ class TextChunker:
                 logger.warning(f"Section-based chunking failed for {arxiv_id}: {e}")
 
         # Fallback to traditional word-based chunking
+        if not full_text or not full_text.strip():
+            logger.info(f"No PDF text for {arxiv_id}, indexing its title and abstract")
+            full_text = f"{title}\n\n{abstract}"
         logger.info(f"Using traditional word-based chunking for {arxiv_id}")
         return self.chunk_text(full_text, arxiv_id, paper_id)
 
@@ -111,7 +114,7 @@ class TextChunker:
             if words:
                 return [
                     TextChunk(
-                        text=self._reconstruct_text(words, text),
+                        text=self._reconstruct_text(words),
                         metadata=ChunkMetadata(
                             chunk_index=0,
                             start_char=0,
