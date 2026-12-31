@@ -1,5 +1,5 @@
 import logging
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from src.services.embeddings.jina_client import JinaEmbeddingsClient
 from src.services.opensearch.client import OpenSearchClient
@@ -122,12 +122,12 @@ class HybridIndexingService:
             logger.error(f"Error indexing paper {arxiv_id}: {e}")
             return {"chunks_created": 0, "chunks_indexed": 0, "embeddings_generated": 0, "errors": 1}
 
-    async def index_papers_batch(self, papers: List[Dict], replace_existing: bool = False) -> Dict[str, int]:
+    async def index_papers_batch(self, papers: List[Dict], replace_existing: bool = False) -> Dict[str, Any]:
         """Index multiple papers in batch.
 
         :param papers: List of paper data
         :param replace_existing: If True, replace the existing chunks of each paper
-        :returns: Aggregated statistics
+        :returns: Aggregated statistics, and the arXiv IDs of the papers that could not be indexed
         """
         total_stats = {
             "papers_processed": 0,
@@ -135,6 +135,7 @@ class HybridIndexingService:
             "total_chunks_indexed": 0,
             "total_embeddings_generated": 0,
             "total_errors": 0,
+            "failed_papers": [],
         }
 
         for paper in papers:
@@ -146,6 +147,8 @@ class HybridIndexingService:
             total_stats["total_chunks_indexed"] += stats["chunks_indexed"]
             total_stats["total_embeddings_generated"] += stats["embeddings_generated"]
             total_stats["total_errors"] += stats["errors"]
+            if stats["errors"]:
+                total_stats["failed_papers"].append(paper.get("arxiv_id"))
 
         logger.info(
             f"Batch indexing complete: {total_stats['papers_processed']} papers, "

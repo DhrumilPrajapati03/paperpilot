@@ -36,14 +36,33 @@ async def _index_papers_with_chunks(papers):
     return stats
 
 
+def _missing_from_index(arxiv_ids):
+    """Return the stored papers that have no chunk in the search index, for example because indexing failed before."""
+    if not arxiv_ids:
+        return set()
+
+    client = make_opensearch_client_fresh()
+    response = client.client.search(
+        index=client.index_name,
+        body={
+            "size": 0,
+            "query": {"terms": {"arxiv_id": arxiv_ids}},
+            "aggs": {"papers": {"terms": {"field": "arxiv_id", "size": len(arxiv_ids)}}},
+        },
+    )
+    return set(arxiv_ids) - {bucket["key"] for bucket in response["aggregations"]["papers"]["buckets"]}
+
+
 def index_papers_hybrid(**context):
     """Index papers with chunking and vector embeddings for hybrid search.
 
     This task:
-    1. Fetches recently processed papers from PostgreSQL
+    1. Fetches recently processed papers from PostgreSQL, plus stored papers missing from the index
     2. Chunks them into overlapping segments (600 words, 100 overlap)
     3. Generates embeddings using Jina AI
     4. Indexes chunks with embeddings into OpenSearch
+
+    Fails when any paper could not be indexed, so that Airflow retries the task and shows the problem.
     """
     try:
         database = make_database()
@@ -65,6 +84,12 @@ def index_papers_hybrid(**context):
                 cutoff_date = datetime.now(timezone.utc) - timedelta(days=1)
                 papers = session.query(Paper).filter(Paper.created_at >= cutoff_date).all()
 
+            missing = _missing_from_index([arxiv_id for (arxiv_id,) in session.query(Paper.arxiv_id)])
+            missing -= {paper.arxiv_id for paper in papers}
+            if missing:
+                logger.info(f"Also indexing {len(missing)} stored papers that are missing from the index")
+                papers += session.query(Paper).filter(Paper.arxiv_id.in_(missing)).all()
+
             if not papers:
                 logger.info("No papers to index for hybrid search")
                 return {"papers_indexed": 0, "chunks_created": 0}
@@ -81,6 +106,12 @@ def index_papers_hybrid(**context):
 
             if ti:
                 ti.xcom_push(key="hybrid_index_stats", value=stats)
+
+            if stats["failed_papers"]:
+                raise RuntimeError(
+                    f"{len(stats['failed_papers'])} of {stats['papers_processed']} papers could not be indexed: "
+                    f"{', '.join(stats['failed_papers'])}"
+                )
 
             return stats
 
