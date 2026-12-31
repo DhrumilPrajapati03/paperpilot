@@ -3,7 +3,7 @@
 Ask questions about recent arXiv papers and get answers with links to the sources. PaperPilot ingests papers
 on a schedule, indexes them for keyword and vector search, and answers with an agent running on a local LLM.
 
-![The web UI answering a question about a paper, with a link to the source PDF](docs/images/web-ui.png)
+![The home page: a question box, example questions, and a diagram of how an answer is made](docs/images/web-ui.png)
 
 ## Features
 
@@ -45,9 +45,9 @@ It gives up after two searches rather than answering from irrelevant papers.
 
 ## Screenshots
 
-**Paper library, in dark mode:** each sheet carries its arXiv stamp, and opens to the abstract and a summary.
+**A checked answer, in dark mode:** the line under the question shows the steps the agent took.
 
-![The home page in dark mode, with stored papers on the left](docs/images/web-ui-dark.png)
+![An answer with the steps taken: topic check, search, passage check, writing](docs/images/web-ui-dark.png)
 
 **Agent trace in Langfuse:** every step of an answer, with timings, token counts and user feedback.
 
@@ -78,6 +78,7 @@ curl -X POST http://localhost:8000/api/v1/ask-agentic \
 ```
 
 The web UI is at http://localhost:8000. **Quick** streams an answer from one search; **Checked** uses the agent.
+You can also browse the library, search passages directly, and reopen recent questions, which are kept in your browser.
 It is plain HTML, CSS and JavaScript in [src/web](src/web), served by the API, with no build step.
 
 ## API

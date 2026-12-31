@@ -1,4 +1,4 @@
-import { askChecked, askQuick, getHealth, getPapers, getSummary, onKeyNeeded, saveKey, sendFeedback } from "./api.js";
+import { askChecked, askQuick, getHealth, getPapers, getSummary, onKeyNeeded, saveKey, searchPassages, sendFeedback } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
 
 const $ = (id) => document.getElementById(id);
@@ -10,7 +10,7 @@ const HINTS = {
 const SUMMARY_LABELS = { tldr: "In short", problem: "Problem", method: "Method", results: "Results", limitations: "Limitations" };
 
 let papers = [];
-let running = null; // AbortController of the question being answered
+let running = null; // { id, controller } of the question being answered
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -23,22 +23,34 @@ const findPaper = (id) => papers.find((paper) => bareId(paper.arxiv_id) === bare
 const shortTitle = (title) => title.split(":")[0].trim();
 const formatDate = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+const quoted = (paper) => `“${shortTitle(paper.title)}”`;
+
 /* Library */
 
-function paperCard(paper) {
-  const card = el(
-    "button",
-    { type: "button", className: "paper stamped" },
-    el("span", { className: "stamp" }, `arXiv:${paper.arxiv_id}`),
-    el(
-      "span",
-      { className: "paper-text" },
-      el("span", { className: "paper-title" }, paper.title),
-      el("span", { className: "paper-authors" }, paper.authors.join(", ")),
-    ),
+// The most common primary categories get their own tile pattern; the rest share the last one
+const PATTERNS = 4;
+let categories = []; // [name, number of papers], most common first
+
+function tile(paper, tag = "span") {
+  const rank = categories.findIndex(([name]) => name === paper.categories[0]);
+  const node = el(tag, { className: `tile p${rank < 0 ? PATTERNS : Math.min(rank, PATTERNS)}` });
+  node.classList.toggle("abstract-only", !paper.pdf_processed);
+  return node;
+}
+
+function paperRow(paper) {
+  const title = el("button", { type: "button", className: "title-link" }, paper.title);
+  title.addEventListener("click", () => openPaper(paper));
+  const text = el("div", {}, title, el("span", { className: "authors-line" }, paper.authors.join(", ")));
+  return el(
+    "tr",
+    {},
+    el("th", { scope: "row" }, el("div", { className: "with-tile" }, tile(paper), text)),
+    el("td", {}, paper.categories.join(", ")),
+    el("td", {}, formatDate(paper.published_date)),
+    el("td", {}, paper.pdf_processed ? "Full text" : "Abstract only"),
   );
-  card.addEventListener("click", () => openPaper(paper));
-  return el("li", {}, card);
 }
 
 function showPapers() {
@@ -47,7 +59,8 @@ function showPapers() {
     const text = [paper.title, ...paper.authors, ...paper.categories, paper.arxiv_id].join(" ").toLowerCase();
     return words.every((word) => text.includes(word));
   });
-  $("papers").replaceChildren(...matches.map(paperCard));
+  $("papers").replaceChildren(...matches.map(paperRow));
+  $("library-table").hidden = !matches.length;
   if (papers.length) {
     $("library-note").textContent = "No paper matches this filter.";
     $("library-note").hidden = matches.length > 0;
@@ -60,7 +73,7 @@ function showStarters() {
   const templates = [(t) => `What problem does ${t} address?`, (t) => `How does ${t} work?`, (t) => `What are the main results of ${t}?`];
   $("starters").replaceChildren(
     ...ready.map((paper, i) => {
-      const question = templates[i](`“${shortTitle(paper.title)}”`);
+      const question = templates[i](quoted(paper));
       const button = el("button", { type: "button" }, question);
       button.addEventListener("click", () => ask(question));
       return el("li", {}, button);
@@ -69,30 +82,109 @@ function showStarters() {
   $("starters").hidden = !ready.length;
 }
 
+/** Fills the "How an answer is made" diagram with the papers that are really stored. */
+function showFlow(total) {
+  $("flow-library").textContent = `${plural(total, "paper")} fetched from arXiv`;
+  $("flow-categories").replaceChildren(
+    ...categories.slice(0, PATTERNS).map(([name, count], rank) => {
+      const button = el("button", { type: "button" }, el("span", { className: `tile p${rank}` }), name, el("span", { className: "count" }, count));
+      button.setAttribute("aria-label", `Show the ${plural(count, "paper")} in ${name}`);
+      button.addEventListener("click", () => {
+        $("filter").value = name;
+        showPapers();
+        location.hash = "#/library";
+      });
+      return el("li", {}, button);
+    }),
+  );
+  const shown = papers.slice(0, 40);
+  $("flow-papers").replaceChildren(
+    ...shown.map((paper) => {
+      const button = Object.assign(tile(paper, "button"), { type: "button", title: paper.title });
+      button.setAttribute("aria-label", paper.title);
+      button.addEventListener("click", () => openPaper(paper));
+      return button;
+    }),
+  );
+  const partial = shown.filter((paper) => !paper.pdf_processed).length;
+  $("flow-legend").textContent = partial ? "Faded tiles have only an abstract to search." : "";
+}
+
 async function loadLibrary() {
   try {
     const result = await getPapers();
     papers = result.papers;
-    $("library-title").textContent = result.total === 1 ? "1 paper" : `${result.total} papers`;
+    const counts = new Map();
+    for (const { categories: [name] } of papers) counts.set(name, (counts.get(name) ?? 0) + 1);
+    categories = [...counts].sort((a, b) => b[1] - a[1]);
+    $("library-title").textContent = result.total ? plural(result.total, "paper") : "Library";
     $("filter-field").hidden = papers.length < 6;
     $("library-note").hidden = papers.length > 0;
     $("library-note").textContent = "No papers yet. Run the arxiv_paper_ingestion pipeline in Airflow, then reload this page.";
     showPapers();
     showStarters();
+    showFlow(result.total);
   } catch (error) {
     $("library-note").textContent = `The papers could not be loaded. ${error.message}`;
     $("library-note").hidden = false;
+    $("status").textContent = $("library-note").textContent;
   }
 }
 
 async function loadStatus() {
-  const names = { database: "The paper database", opensearch: "Search", ollama: "The language model" };
+  const names = { database: "Paper database", opensearch: "Search", ollama: "Language model" };
   try {
     const { services } = await getHealth();
-    const down = Object.keys(services).filter((name) => services[name].status !== "healthy");
-    $("status").textContent = down.length ? `${down.map((name) => names[name] ?? name).join(" and ")}: not available` : "";
+    const states = Object.entries(names).filter(([key]) => services[key]);
+    const isUp = (key) => services[key].status === "healthy";
+    $("services").replaceChildren(
+      ...states.map(([key, name]) => el("li", { className: isUp(key) ? "up" : "down" }, name, el("span", {}, isUp(key) ? "Ready" : "Not available"))),
+    );
+    const down = states.filter(([key]) => !isUp(key)).map(([, name]) => name);
+    $("status").textContent = down.length ? `Not available right now: ${down.join(", ").toLowerCase()}. Answers may fail.` : "";
   } catch (error) {
     $("status").textContent = error.message;
+  }
+}
+
+/* Passage search */
+
+let searchRequest = null;
+
+/** Turns text with <mark> tags from the search engine into nodes, without parsing HTML. */
+function marked(text) {
+  return text.split(/<mark>(.*?)<\/mark>/s).map((part, i) => (i % 2 ? el("mark", {}, part) : part));
+}
+
+function hitItem(hit) {
+  const paper = findPaper(hit.arxiv_id);
+  const title = el(paper ? "button" : "span", { className: "title-link" }, hit.title);
+  if (paper) {
+    title.type = "button";
+    title.addEventListener("click", () => openPaper(paper));
+  }
+  const pieces = hit.highlights?.chunk_text ?? [(hit.chunk_text ?? hit.abstract ?? "").slice(0, 300)];
+  const quote = el("blockquote", {}, ...pieces.flatMap((piece, i) => [...(i ? [" … "] : []), ...marked(piece)]));
+  const full = hit.chunk_text && el("details", {}, el("summary", {}, "Read the whole passage"), el("p", {}, hit.chunk_text));
+  const heading = el("div", {}, title, hit.section_name ? el("span", { className: "authors-line" }, hit.section_name) : "");
+  return el("li", { className: "card" }, el("div", { className: "with-tile" }, paper ? tile(paper) : "", heading), quote, full || "");
+}
+
+async function searchFor(query) {
+  searchRequest?.abort();
+  const request = (searchRequest = new AbortController());
+  $("search-note").textContent = "Searching…";
+  $("hits").replaceChildren();
+  try {
+    const { categories: only, use_hybrid } = readSettings();
+    const result = await searchPassages({ query, size: 10, use_hybrid, categories: only }, request.signal);
+    const how = result.search_mode === "hybrid" ? "by keyword and meaning" : "by keyword";
+    $("search-note").textContent = result.hits.length
+      ? `Best ${plural(result.hits.length, "passage")}, found ${how}`
+      : "No passage matches. Try fewer or more general words.";
+    $("hits").replaceChildren(...result.hits.map(hitItem));
+  } catch (error) {
+    if (error.name !== "AbortError") $("search-note").textContent = `The search failed. ${error.message}`;
   }
 }
 
@@ -112,7 +204,9 @@ function openPaper(paper) {
   $("paper-summarize").onclick = () => summarize(paper);
   $("paper-ask").onclick = () => {
     $("paper").close();
-    $("question").value = `In “${shortTitle(paper.title)}”, `;
+    location.hash = "#/";
+    show("home");
+    $("question").value = `In ${quoted(paper)}, `;
     $("question").focus();
   };
   $("paper").showModal();
@@ -151,12 +245,13 @@ function sourceList(urls) {
     const paper = findPaper(id);
     const pdf = el("a", { href: url, target: "_blank", rel: "noopener" }, "PDF");
     pdf.setAttribute("aria-label", `PDF of ${paper?.title ?? id}`);
-    if (!paper) return el("li", {}, `arXiv:${id}`, pdf);
-    const title = el("button", { type: "button" }, paper.title);
+    if (!paper) return el("li", { className: "card" }, el("div", { className: "with-tile" }, el("div", {}, `arXiv:${id}`)), pdf);
+    const title = el("button", { type: "button", className: "title-link" }, paper.title);
     title.addEventListener("click", () => openPaper(paper));
-    return el("li", {}, title, pdf);
+    const text = el("div", {}, title, el("span", { className: "authors-line" }, paper.authors.join(", ")));
+    return el("li", { className: "card" }, el("div", { className: "with-tile" }, tile(paper), text), pdf);
   });
-  return el("section", { className: "sources" }, el("h3", {}, urls.length === 1 ? "Source" : "Sources"), el("ul", {}, ...items));
+  return el("section", { className: "sources" }, el("h2", {}, urls.length === 1 ? "Source" : "Sources"), el("ul", {}, ...items));
 }
 
 function feedbackButtons(traceId) {
@@ -176,53 +271,115 @@ function feedbackButtons(traceId) {
   return box;
 }
 
-function showDetails(entry, result, seconds) {
-  const mode = result.search_mode === "hybrid" ? "keyword and meaning search" : "keyword search";
-  const passages = result.chunks_used === 1 ? "1 passage" : `${result.chunks_used} passages`;
-  const found = result.chunks_used ? `Found by ${mode}, ${passages}, ${seconds} s` : `Nothing relevant found, ${seconds} s`;
-  entry.stamp.textContent = found;
-  entry.body.append(...(result.sources?.length ? [sourceList(result.sources)] : []));
+/* The path an answer took, drawn as connected steps */
 
-  const after = el("div", { className: "after" });
+const AGENT_STEPS = [
+  [/^Validated query scope \(score: (\d+)/, (m) => ["Checked the topic", `${m[1]} out of 100`]],
+  [/^Retrieved documents \((\d+)/, (m) => ["Searched the papers", m[1] === "1" ? "Once" : `${m[1]} times`]],
+  [/^Graded documents \((\d+)/, (m) => ["Checked the passages", `${m[1]} relevant`]],
+  [/^Rewritten query/, (_, result) => ["Reworded the question", result.rewritten_query ?? ""]],
+  [/^Generated answer/, () => ["Wrote the answer", ""]],
+  [/^Declined/, () => ["Declined to answer", ""]],
+];
+
+function stepsOf(result) {
   if (result.reasoning_steps?.length) {
-    const steps = result.reasoning_steps.map((step) => el("li", {}, step));
-    if (result.rewritten_query) steps.push(el("li", {}, `Searched again for: ${result.rewritten_query}`));
-    after.append(el("details", {}, el("summary", {}, "How this was checked"), el("ol", {}, ...steps)));
+    return result.reasoning_steps.map((step) => {
+      for (const [pattern, describe] of AGENT_STEPS) {
+        const match = step.match(pattern);
+        if (match) return describe(match, result);
+      }
+      return [step, ""];
+    });
   }
-  if (result.trace_id) after.append(feedbackButtons(result.trace_id));
-  if (after.hasChildNodes()) entry.body.append(after);
-  entry.body.append(el("p", { className: "found hint" }, found));
+  const how = result.search_mode === "hybrid" ? "by keyword and meaning" : "by keyword";
+  if (!result.chunks_used) return [["Searched the papers", "Nothing relevant found"]];
+  return [["Searched the papers", `${plural(result.chunks_used, "passage")}, ${how}`], ["Wrote the answer", ""]];
 }
 
-function addEntry(question) {
-  const prose = el("div", { className: "prose" });
-  const stamp = el("p", { className: "stamp" });
-  const body = el("div", { className: "entry-body" }, el("h2", {}, question), prose);
-  const root = el("article", { className: "entry sheet stamped" }, stamp, body);
-  $("thread").append(root);
-  return { root, stamp, body, prose };
+function trail(steps, { seconds, active = false } = {}) {
+  const items = steps.map(([label, detail], i) => {
+    const last = i === steps.length - 1;
+    const note = last && seconds !== undefined ? [detail, `${seconds} s in total`].filter(Boolean).join(", ") : detail;
+    return el("li", { className: last && active ? "active" : "" }, el("span", {}, label), el("small", {}, note));
+  });
+  return el("ol", { className: "trail" }, ...items);
+}
+
+/* Recent questions are kept in this browser, so finished answers survive a reload */
+
+const STORE = "paperpilot-recent";
+const KEEP = 20;
+const entries = new Map(); // id -> { question, mode, result, seconds, root }
+
+function readStore() {
+  try {
+    return JSON.parse(localStorage.getItem(STORE)) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStore() {
+  const finished = [...entries].filter(([, entry]) => entry.result).slice(-KEEP);
+  try {
+    localStorage.setItem(STORE, JSON.stringify(finished.map(([id, { question, mode, result, seconds }]) => ({ id, question, mode, result, seconds }))));
+  } catch {
+    // Storage is full or blocked; the answers still work until the page is closed
+  }
+}
+
+function showRecent() {
+  const current = location.hash;
+  $("recent").hidden = !entries.size;
+  $("recent-list").replaceChildren(
+    ...[...entries].reverse().map(([id, entry]) => {
+      const link = el("a", { href: `#/a/${id}`, title: entry.question }, entry.question);
+      if (current === `#/a/${id}`) link.setAttribute("aria-current", "page");
+      if (running?.id === id) link.className = "busy";
+      return el("li", {}, link);
+    }),
+  );
+}
+
+function buildEntry(entry) {
+  entry.path = el("div", {});
+  entry.prose = el("div", { className: "prose" });
+  entry.root = el("article", { className: "entry" }, el("h1", {}, entry.question), entry.path, entry.prose);
+  if (entry.result) finishEntry(entry);
+}
+
+function finishEntry(entry) {
+  const { result, seconds } = entry;
+  entry.path.replaceChildren(trail(stepsOf(result), { seconds }));
+  entry.prose.replaceChildren(renderMarkdown(result.answer));
+  if (result.sources?.length) entry.root.append(sourceList(result.sources));
+  if (result.trace_id) entry.root.append(feedbackButtons(result.trace_id));
 }
 
 async function ask(question) {
   if (running) return;
   const mode = document.querySelector("[name=mode]:checked").value;
   const request = { query: question, ...readSettings() };
-  const controller = (running = new AbortController());
+  const id = Date.now().toString(36);
+  const controller = new AbortController();
+  const entry = { question, mode };
+  running = { id, controller };
+  buildEntry(entry);
+  entries.set(id, entry);
   const started = performance.now();
   const elapsed = () => Math.round((performance.now() - started) / 1000);
 
-  $("welcome").hidden = true;
   $("ask").hidden = true;
   $("stop").hidden = false;
-  const entry = addEntry(question);
-  const waiting = el("p", { className: "working" });
-  const tick = () => {
-    waiting.textContent = `${mode === "quick" ? "Searching your papers" : "Searching and checking passages"}, ${elapsed()} s`;
-  };
-  tick();
-  entry.prose.append(waiting);
-  entry.root.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  location.hash = `#/a/${id}`;
+  show("answer", id);
   $("announcer").textContent = "Working on your answer.";
+
+  let done = []; // Steps that have really finished
+  let now = mode === "quick" ? "Searching the papers" : "Searching and checking passages";
+  const tick = () => entry.path.replaceChildren(trail([...done, [now, `${elapsed()} s`]], { active: true }));
+  tick();
   const timer = setInterval(tick, 1000);
 
   try {
@@ -232,7 +389,14 @@ async function ask(question) {
     } else {
       let text = "";
       for await (const event of askQuick(request, controller.signal)) {
-        if (event.sources) result = { ...result, ...event };
+        if (event.sources) {
+          result = { ...result, ...event };
+          if (event.chunks_used) {
+            done = stepsOf(result).slice(0, 1);
+            now = "Writing the answer";
+            tick();
+          }
+        }
         if (event.chunk) {
           text += event.chunk;
           entry.prose.replaceChildren(renderMarkdown(text));
@@ -241,16 +405,18 @@ async function ask(question) {
       }
       if (result.answer === undefined) throw new Error("The answer was cut off before it finished.");
     }
-    entry.prose.replaceChildren(renderMarkdown(result.answer));
-    showDetails(entry, { chunks_used: 0, ...result }, elapsed());
+    clearInterval(timer);
+    Object.assign(entry, { result: { chunks_used: 0, ...result }, seconds: elapsed() });
+    finishEntry(entry);
+    writeStore();
     $("announcer").textContent = "The answer is ready.";
   } catch (error) {
     const stopped = error.name === "AbortError";
-    waiting.remove();
+    entry.path.replaceChildren();
     const retry = el("button", { type: "button", className: "secondary" }, "Ask again");
     retry.addEventListener("click", () => {
       if (running) return;
-      entry.root.remove();
+      entries.delete(id);
       ask(question);
     });
     const message = stopped ? "You stopped this answer." : error.message;
@@ -261,7 +427,42 @@ async function ask(question) {
     running = null;
     $("ask").hidden = false;
     $("stop").hidden = true;
+    showRecent();
   }
+}
+
+/* Views. The address holds the view, so Back and Forward work. */
+
+function show(view, id) {
+  const entry = entries.get(id);
+  document.body.dataset.view = view;
+  $("view-ask").hidden = !["home", "answer"].includes(view);
+  $("view-library").hidden = view !== "library";
+  $("view-search").hidden = view !== "search";
+  $("headline").hidden = $("home-more").hidden = view !== "home";
+  if (entry) {
+    if (!entry.root) buildEntry(entry);
+    if (entry.root.parentNode !== $("answer")) $("answer").replaceChildren(entry.root);
+  } else {
+    $("answer").replaceChildren();
+  }
+  const titles = { library: "Library", search: "Passages", answer: entry?.question };
+  document.title = titles[view] ? `${titles[view]} | PaperPilot` : "PaperPilot";
+  for (const link of document.querySelectorAll("[data-nav]")) {
+    if (link.dataset.nav === view) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  showRecent();
+}
+
+function route() {
+  const { hash } = location;
+  if (hash && !hash.startsWith("#/")) return; // The skip link
+  const [, view, id] = hash.split("/");
+  if (view === "library" || view === "search") show(view);
+  else if (view === "a" && entries.has(id)) show("answer", id);
+  else show("home");
+  scrollTo(0, 0);
 }
 
 /* Events */
@@ -283,13 +484,31 @@ $("question").addEventListener("keydown", (event) => {
 });
 
 $("stop").addEventListener("click", () => {
-  running?.abort();
+  running?.controller.abort();
   $("question").focus();
 });
 $("filter").addEventListener("input", showPapers);
 $("passages").addEventListener("input", () => { $("passages-value").textContent = $("passages").value; });
 
-const showHint = () => { $("mode-hint").textContent = HINTS[document.querySelector("[name=mode]:checked").value]; };
+$("search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const query = $("search-query").value.trim();
+  if (query) searchFor(query);
+});
+
+$("recent-clear").addEventListener("click", () => {
+  for (const id of [...entries.keys()]) if (id !== running?.id) entries.delete(id);
+  writeStore();
+  if (document.body.dataset.view === "answer" && !running) location.hash = "#/";
+  showRecent();
+});
+
+const showHint = () => {
+  const { value } = document.querySelector("[name=mode]:checked");
+  $("mode-hint").textContent = HINTS[value];
+  document.body.dataset.mode = value;
+  $("flow-check-note").textContent = value === "quick" ? "Skipped by Quick. Choose Checked to turn it on." : "An agent asks, before anything is written:";
+};
 document.querySelectorAll("[name=mode]").forEach((input) => input.addEventListener("change", showHint));
 showHint();
 
@@ -323,5 +542,9 @@ onKeyNeeded(() => {
   return keyPrompt;
 });
 
+addEventListener("hashchange", route);
+
+for (const { id, ...entry } of readStore()) entries.set(id, entry);
 loadStatus();
-loadLibrary();
+// Stored answers show their papers' titles, so the library comes first
+loadLibrary().finally(route);

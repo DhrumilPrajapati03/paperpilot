@@ -45,6 +45,7 @@ const encodeId = (id) => id.split("/").map(encodeURIComponent).join("/");
 export const getHealth = () => json("/health");
 export const getPapers = () => json("/papers?limit=100");
 export const getSummary = (id, signal) => json(`/papers/${encodeId(id)}/summary`, { signal });
+export const searchPassages = (body, signal) => json("/hybrid-search/", { body, signal });
 export const askChecked = (body, signal) => json("/ask-agentic", { body, signal });
 export const sendFeedback = (traceId, score) => json("/feedback", { body: { trace_id: traceId, score } });
 

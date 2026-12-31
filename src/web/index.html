@@ -8,88 +8,156 @@
     <meta name="description" content="Ask questions about recent arXiv papers and get answers with links to the sources.">
     <title>PaperPilot</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="preload" href="/fonts/stix-two-text.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/styles.css">
     <script src="/app.js" type="module"></script>
   </head>
-  <body>
-    <a class="skip" href="#question">Skip to the question box</a>
+  <body data-view="home">
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-ask" viewBox="0 0 24 24"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M10 14l.6-3L18 3.6a1.7 1.7 0 0 1 2.4 2.4L13 13.4z"/></symbol>
+      <symbol id="i-library" viewBox="0 0 24 24"><path d="M5 4v16M9.5 4v16M14 4.6l4.8 15.2"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.5"/><circle cx="8" cy="16" r="2.5"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7.5" y="7.5" width="9" height="9" rx="1" fill="currentColor"/></symbol>
+    </svg>
 
-    <header class="masthead">
-      <h1>PaperPilot</h1>
-      <p id="status" class="status" role="status"></p>
-      <a href="/docs">API docs</a>
-    </header>
+    <a class="skip" href="#main">Skip to the main content</a>
 
-    <aside class="library" aria-labelledby="library-title">
-      <h2 id="library-title">Papers</h2>
-      <label class="filter" id="filter-field" hidden>
-        <span class="visually-hidden">Filter papers</span>
-        <input type="search" id="filter" placeholder="Filter by title, author or category" autocomplete="off">
-      </label>
-      <ul id="papers" class="shelf"></ul>
-      <p id="library-note" class="library-note" hidden></p>
-    </aside>
+    <header class="sidebar">
+      <a class="brand" href="#/"><img src="/favicon.svg" alt="" width="28" height="28">PaperPilot</a>
 
-    <main>
-      <section id="welcome" class="sheet welcome">
-        <h2>Ask the papers on your desk</h2>
-        <p>
-          Answers are written from the papers in your library and link back to them.
-          Each question is answered on its own, so name the paper or topic you mean.
-        </p>
-        <ul id="starters" class="starters"></ul>
+      <nav class="nav" aria-label="Main">
+        <a href="#/" data-nav="home"><svg class="icon" aria-hidden="true"><use href="#i-ask"/></svg><span><span class="wide-only">New question</span><span class="narrow-only">Ask</span></span></a>
+        <a href="#/library" data-nav="library"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg>Library</a>
+        <a href="#/search" data-nav="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Passages</a>
+      </nav>
+
+      <section id="recent" class="recent" aria-labelledby="recent-title" hidden>
+        <h2 id="recent-title">Recent questions</h2>
+        <ul id="recent-list"></ul>
+        <button type="button" id="recent-clear" class="quiet">Clear all</button>
       </section>
 
-      <div id="thread" class="thread"></div>
+      <footer class="services">
+        <ul id="services" aria-label="Service status"></ul>
+        <a href="/docs">API docs</a>
+      </footer>
+    </header>
+
+    <main id="main" tabindex="-1">
+      <p id="status" class="status" role="status"></p>
       <p id="announcer" class="visually-hidden" role="status"></p>
 
-      <form id="composer" class="composer">
-        <label for="question" class="visually-hidden">Your question</label>
-        <textarea id="question" rows="1" maxlength="1000" required placeholder="Ask about a paper, method or result"></textarea>
+      <section id="view-ask" class="view-ask">
+        <h1 id="headline" class="headline">Ask your papers</h1>
+        <div id="answer"></div>
 
-        <div class="composer-bar">
-          <fieldset class="modes">
-            <legend class="visually-hidden">Answer type</legend>
-            <label><input type="radio" name="mode" value="quick" checked><span>Quick</span></label>
-            <label><input type="radio" name="mode" value="checked"><span>Checked</span></label>
-          </fieldset>
-          <p id="mode-hint" class="hint"></p>
-          <button type="button" class="quiet" popovertarget="settings"><span class="wide-only">Search settings</span><span class="narrow-only">Settings</span></button>
-          <button type="submit" id="ask" class="primary">Ask</button>
-          <button type="button" id="stop" class="primary" hidden>Stop</button>
+        <form id="composer" class="composer">
+          <label for="question" class="visually-hidden">Your question</label>
+          <textarea id="question" rows="1" maxlength="1000" required placeholder="Ask about a paper, method or result"></textarea>
+          <div class="composer-bar">
+            <fieldset class="modes" aria-describedby="mode-hint">
+              <legend class="visually-hidden">Answer type</legend>
+              <label><input type="radio" name="mode" value="quick" checked><span>Quick</span></label>
+              <label><input type="radio" name="mode" value="checked"><span>Checked</span></label>
+            </fieldset>
+            <button type="button" class="tool" popovertarget="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="wide-only">Search settings</span><span class="narrow-only">Settings</span></button>
+            <button type="submit" id="ask" class="round" aria-label="Ask"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button>
+            <button type="button" id="stop" class="round" aria-label="Stop" hidden><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg></button>
+          </div>
+        </form>
+        <p id="mode-hint" class="hint mode-hint"></p>
+
+        <div id="settings" class="settings" popover>
+          <h2>Search settings</h2>
+          <label for="passages">Passages to read: <output id="passages-value" for="passages">3</output></label>
+          <input type="range" id="passages" min="1" max="10" value="3">
+          <p class="hint">More passages give more context but take longer.</p>
+          <label class="check"><input type="checkbox" id="hybrid" checked> Search by meaning as well as keywords</label>
+          <label for="categories">Only these arXiv categories</label>
+          <input type="text" id="categories" placeholder="cs.AI, cs.LG" autocomplete="off" spellcheck="false">
+          <button type="button" class="secondary" popovertarget="settings" popovertargetaction="hide">Done</button>
         </div>
-      </form>
 
-      <div id="settings" class="settings" popover>
-        <h2>Search settings</h2>
-        <label for="passages">Passages to read: <output id="passages-value" for="passages">3</output></label>
-        <input type="range" id="passages" min="1" max="10" value="3">
-        <p class="hint">More passages give more context but take longer.</p>
-        <label class="check"><input type="checkbox" id="hybrid" checked> Search by meaning as well as keywords</label>
-        <label for="categories">Only these arXiv categories</label>
-        <input type="text" id="categories" placeholder="cs.AI, cs.LG" autocomplete="off" spellcheck="false">
-        <button type="button" class="quiet" popovertarget="settings" popovertargetaction="hide">Done</button>
-      </div>
+        <div id="home-more" class="home-more">
+          <ul id="starters" class="starters" aria-label="Example questions"></ul>
+
+          <section class="flow" aria-labelledby="flow-title">
+            <h2 id="flow-title">How an answer is made</h2>
+            <ol class="flow-steps">
+              <li class="flow-step">
+                <h3>Your library</h3>
+                <p id="flow-library">Papers fetched from arXiv</p>
+                <ul id="flow-categories" class="key"></ul>
+              </li>
+              <li class="flow-step">
+                <h3>Search</h3>
+                <p>Finds the passages closest to your question. Each tile is a paper.</p>
+                <div id="flow-papers" class="tiles"></div>
+                <p id="flow-legend" class="legend"></p>
+              </li>
+              <li class="flow-step flow-check">
+                <h3>Check</h3>
+                <p id="flow-check-note"></p>
+                <ul class="checks">
+                  <li>Is the question on topic?</li>
+                  <li>Are the passages relevant?</li>
+                  <li>If not, reword it and search again</li>
+                </ul>
+              </li>
+              <li class="flow-step">
+                <h3>Answer</h3>
+                <p>A language model on your own machine writes it from those passages and links the papers.</p>
+              </li>
+            </ol>
+          </section>
+        </div>
+      </section>
+
+      <section id="view-library" class="view-page" aria-labelledby="library-title" hidden>
+        <h1 id="library-title">Library</h1>
+        <label class="filter" id="filter-field" hidden>
+          <span class="visually-hidden">Filter papers</span>
+          <input type="search" id="filter" placeholder="Filter by title, author or category" autocomplete="off">
+        </label>
+        <div class="table-wrap" id="library-table" hidden>
+          <table>
+            <thead><tr><th scope="col">Paper</th><th scope="col">Categories</th><th scope="col">Published</th><th scope="col">Searchable</th></tr></thead>
+            <tbody id="papers"></tbody>
+          </table>
+        </div>
+        <p id="library-note" class="note" hidden></p>
+      </section>
+
+      <section id="view-search" class="view-page" aria-labelledby="search-title" hidden>
+        <h1 id="search-title">Passages</h1>
+        <p class="lead">See which parts of your papers a search finds, before any answer is written.</p>
+        <form id="search-form" class="search-form" role="search">
+          <label for="search-query" class="visually-hidden">Words to find</label>
+          <input type="search" id="search-query" required maxlength="500" placeholder="Words to find in the papers" autocomplete="off">
+          <button type="submit" class="primary">Search</button>
+        </form>
+        <p id="search-note" class="note" role="status"></p>
+        <ol id="hits" class="hits"></ol>
+      </section>
     </main>
 
     <dialog id="paper" class="paper-dialog" closedby="any" aria-labelledby="paper-title">
-      <div class="stamped">
-        <p class="stamp" id="paper-stamp"></p>
-        <div class="paper-body">
-          <button type="button" class="quiet close" data-close>Close</button>
-          <h2 id="paper-title"></h2>
-          <p id="paper-authors" class="authors"></p>
-          <div class="actions">
-            <button type="button" id="paper-ask" class="primary">Ask about this paper</button>
-            <button type="button" id="paper-summarize" class="secondary">Summarize</button>
-            <a id="paper-pdf" class="secondary" target="_blank" rel="noopener">Open PDF</a>
-          </div>
-          <div id="paper-summary" aria-live="polite"></div>
-          <h3>Abstract</h3>
-          <p id="paper-abstract" class="abstract"></p>
-          <p id="paper-note" class="hint"></p>
+      <p class="stamp" id="paper-stamp"></p>
+      <div class="paper-body">
+        <button type="button" class="quiet close" data-close>Close</button>
+        <h2 id="paper-title"></h2>
+        <p id="paper-authors" class="authors"></p>
+        <div class="actions">
+          <button type="button" id="paper-ask" class="primary">Ask about this paper</button>
+          <button type="button" id="paper-summarize" class="secondary">Summarize</button>
+          <a id="paper-pdf" class="secondary" target="_blank" rel="noopener">Open PDF</a>
         </div>
+        <div id="paper-summary" aria-live="polite"></div>
+        <h3>Abstract</h3>
+        <p id="paper-abstract" class="abstract"></p>
+        <p id="paper-note" class="hint"></p>
       </div>
     </dialog>
 
@@ -103,6 +171,6 @@
       </form>
     </dialog>
 
-    <noscript><p class="sheet">PaperPilot needs JavaScript. The API works without it: see <a href="/docs">the API docs</a>.</p></noscript>
+    <noscript><p class="note">PaperPilot needs JavaScript. The API works without it: see <a href="/docs">the API docs</a>.</p></noscript>
   </body>
 </html>
