@@ -20,7 +20,11 @@ function el(tag, props = {}, ...children) {
 
 const bareId = (id) => id.replace(/v\d+$/, "");
 const findPaper = (id) => papers.find((paper) => bareId(paper.arxiv_id) === bareId(id));
-const shortTitle = (title) => title.split(":")[0].trim();
+/** The title without its subtitle, cut at a word when it is still long. */
+function shortTitle(title, limit = 60) {
+  const main = title.split(/:|\?\s/)[0].trim();
+  return main.length <= limit ? main : `${main.slice(0, limit + 1).replace(/[\s,;-]+\S*$/, "")}…`;
+}
 const formatDate = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
