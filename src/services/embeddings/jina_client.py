@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from typing import List
 
@@ -5,6 +6,16 @@ import httpx
 from src.schemas.embeddings.jina import JinaEmbeddingRequest, JinaEmbeddingResponse
 
 logger = logging.getLogger(__name__)
+
+# Jina counts requests and tokens per minute, so waiting up to a minute clears the limit
+RATE_LIMIT_WAITS = (15, 30, 60)
+MAX_WAIT = 60
+
+
+def _retry_delay(response: httpx.Response, default: int) -> int:
+    """Seconds to wait after a 429: the server's Retry-After if it gives one, but never more than MAX_WAIT."""
+    retry_after = response.headers.get("Retry-After", "")
+    return min(int(retry_after), MAX_WAIT) if retry_after.isdecimal() else default
 
 
 class JinaEmbeddingsClient:
@@ -29,8 +40,19 @@ class JinaEmbeddingsClient:
         self.client = httpx.AsyncClient(timeout=30.0)
         logger.info("Jina embeddings client initialized")
 
+    async def _post_with_retry(self, payload: dict) -> httpx.Response:
+        """Request embeddings, waiting and retrying while Jina reports that the rate limit is reached."""
+        for wait in (*RATE_LIMIT_WAITS, None):
+            response = await self.client.post(f"{self.base_url}/embeddings", headers=self.headers, json=payload)
+            if response.status_code != httpx.codes.TOO_MANY_REQUESTS or wait is None:
+                break
+            delay = _retry_delay(response, default=wait)
+            logger.warning(f"Jina rate limit reached, retrying in {delay} s")
+            await asyncio.sleep(delay)
+        return response
+
     async def embed_passages(self, texts: List[str], batch_size: int = 100) -> List[List[float]]:
-        """Embed text passages for indexing.
+        """Embed text passages for indexing. Waits and retries when Jina's rate limit is reached.
 
         :param texts: List of text passages to embed
         :param batch_size: Number of texts to process in each API call
@@ -46,9 +68,7 @@ class JinaEmbeddingsClient:
             )
 
             try:
-                response = await self.client.post(
-                    f"{self.base_url}/embeddings", headers=self.headers, json=request_data.model_dump()
-                )
+                response = await self._post_with_retry(request_data.model_dump())
                 response.raise_for_status()
 
                 result = JinaEmbeddingResponse(**response.json())

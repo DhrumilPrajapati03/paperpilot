@@ -31,10 +31,11 @@ class HybridIndexingService:
 
         logger.info("Hybrid indexing service initialized")
 
-    async def index_paper(self, paper_data: Dict) -> Dict[str, int]:
+    async def index_paper(self, paper_data: Dict, replace_existing: bool = False) -> Dict[str, int]:
         """Index a single paper with chunking and embeddings.
 
         :param paper_data: Paper data from database
+        :param replace_existing: If True, delete the paper's old chunks once the new ones are ready
         :returns: Dictionary with indexing statistics
         """
         arxiv_id = paper_data.get("arxiv_id")
@@ -103,7 +104,9 @@ class HybridIndexingService:
 
                 chunks_with_embeddings.append({"chunk_data": chunk_data, "embedding": embedding})
 
-            # Step 4: Index chunks into OpenSearch
+            # Step 4: Index chunks into OpenSearch. Old chunks go only now, so a failure above keeps the paper searchable.
+            if replace_existing:
+                self.opensearch_client.delete_paper_chunks(arxiv_id)
             results = self.opensearch_client.bulk_index_chunks(chunks_with_embeddings)
 
             logger.info(f"Indexed paper {arxiv_id}: {results['success']} chunks successful, {results['failed']} failed")
@@ -123,7 +126,7 @@ class HybridIndexingService:
         """Index multiple papers in batch.
 
         :param papers: List of paper data
-        :param replace_existing: If True, delete existing chunks before indexing
+        :param replace_existing: If True, replace the existing chunks of each paper
         :returns: Aggregated statistics
         """
         total_stats = {
@@ -135,14 +138,7 @@ class HybridIndexingService:
         }
 
         for paper in papers:
-            arxiv_id = paper.get("arxiv_id")
-
-            # Optionally delete existing chunks
-            if replace_existing and arxiv_id:
-                self.opensearch_client.delete_paper_chunks(arxiv_id)
-
-            # Index the paper
-            stats = await self.index_paper(paper)
+            stats = await self.index_paper(paper, replace_existing=replace_existing)
 
             # Update totals
             total_stats["papers_processed"] += 1
@@ -159,16 +155,10 @@ class HybridIndexingService:
         return total_stats
 
     async def reindex_paper(self, arxiv_id: str, paper_data: Dict) -> Dict[str, int]:
-        """Reindex a paper by deleting old chunks and creating new ones.
+        """Reindex a paper, replacing its old chunks once the new ones are ready.
 
         :param arxiv_id: ArXiv ID of the paper
         :param paper_data: Updated paper data
         :returns: Indexing statistics
         """
-        # Delete existing chunks
-        deleted = self.opensearch_client.delete_paper_chunks(arxiv_id)
-        if deleted:
-            logger.info(f"Deleted existing chunks for paper {arxiv_id}")
-
-        # Index with new data
-        return await self.index_paper(paper_data)
+        return await self.index_paper({**paper_data, "arxiv_id": arxiv_id}, replace_existing=True)
